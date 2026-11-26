@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#1d1e21">
+  <title>Фінанси на свій лад</title>
+  <link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400;62..125,600;62..125,800;62..125,900&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="mast-left">
+      <div class="mast-meta">
+        <span class="brand">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x="20" y="7.8" width="8" height="2.6"></rect>
+            <rect x="16" y="12.6" width="12" height="2.6"></rect>
+            <rect x="12" y="17.4" width="16" height="2.6"></rect>
+            <rect x="8" y="22.2" width="20" height="2.6"></rect>
+            <rect x="4" y="27" width="24" height="2.6"></rect>
+            <polyline points="3,25 9,19 13,21.5 19,12.5 23,14.5 29,4.5"></polyline>
+          </svg>
+          ФІНАНСИ НА СВІЙ ЛАД
+        </span>
+        <span class="mono muted" id="mast-issue"></span>
+        <span class="chip" id="demo-chip">ДЕМО ДАНІ</span>
+      </div>
+      <div class="mast-title-row">
+        <h1 id="hero"></h1>
+        <div class="hero-side">
+          <button type="button" class="sq-btn" id="btn-help" aria-label="Довідка">?</button>
+          <span class="mono muted" id="hero-sub"></span>
+        </div>
+      </div>
+    </div>
+    <div class="toolbar" role="toolbar" aria-label="Дії">
+      <button type="button" class="tool" id="btn-refresh" aria-label="Оновити дані" title="Оновити дані">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4"></path></svg>
+      </button>
+      <button type="button" class="tool" id="btn-import" aria-label="Імпорт з IBKR" title="Імпорт з IBKR">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"></path></svg>
+      </button>
+      <button type="button" class="tool" id="btn-settings" aria-label="Налаштування" title="Налаштування">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"></path></svg>
+      </button>
+    </div>
+  </header>
+
+  <div id="panel" class="panel" hidden></div>
+  <main id="sections"></main>
+  <p class="foot mono">НАТИСНИ НА СЕКЦІЮ, ЩОБ РОЗГОРНУТИ · ЩЕ РАЗ, ЩОБ ЗГОРНУТИ</p>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
