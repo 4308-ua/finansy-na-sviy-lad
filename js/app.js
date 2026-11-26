@@ -34,8 +34,9 @@ const fromHash = location.hash.slice(1);
 if (IDS.includes(fromHash)) ui.open = fromHash;
 
 const tickers = () => ({ owned: user.positions.map((p) => p.t), watch: user.watch });
+let status = { state: 'idle' };
 let market = fh.peekAll([...tickers().owned, ...tickers().watch]);
-let model = buildModel(user, market);
+let model = buildModel(user, market, status);
 let loading = false;
 
 function persist() {
@@ -49,7 +50,7 @@ const root = $('#sections');
 const ctx = () => ({ data: model, state: ui, today: new Date() });
 
 function render() {
-  model = buildModel(user, market);
+  model = buildModel(user, market, status);
   const c = ctx();
   const openSec = SECTIONS.find((s) => s.id === ui.open);
   const [hero, sub] = (openSec || overview).hero(c);
@@ -94,14 +95,21 @@ async function refresh(force) {
   if (!owned.length && !watch.length) { toast('Додай хоча б одну позицію або тікер у спостереження.'); return; }
   if (loading) return;
   loading = true;
+  status = { state: 'loading', msg: 'Оновлюю дані з Finnhub.' };
+  render();
   $('#btn-refresh').classList.add('spin');
   try {
     market = await fh.loadAll({ owned, watch, key: user.key, force,
-      onProgress: (d, t) => { $('#btn-refresh').title = `Оновлюю ${d} з ${t}`; } });
+      onProgress: (d, t) => { $('#btn-refresh').title = `Оновлюю ${d} з ${t}`; const b = document.getElementById('status-msg'); if (b) b.textContent = `Оновлюю ${d} з ${t} тікерів.`; } });
     const missing = owned.filter((t) => !market[t]?.quote);
+    status = missing.length === owned.length && owned.length
+      ? { state: 'error', msg: 'Finnhub не повернув цін для жодної позиції. Перевір, чи правильні тікери і чи активний ключ.' }
+      : { state: 'ok', missing };
     render();
     toast(missing.length ? `Оновлено. Не знайшов цін для ${missing.join(', ')}.` : 'Дані оновлено.');
   } catch (e) {
+    status = { state: 'error', msg: e.message || 'Не вдалося оновити дані.', code: e.code };
+    render();
     toast(e.message || 'Не вдалося оновити дані.');
     if (e.code === 'KEY') showPanel('settings', true);
   } finally {
@@ -261,6 +269,7 @@ const actions = {
   reset() { user.theses = clone(demo.theses); user.goals = clone(demo.goals); ui.th = null; ui.g = null; $('#panel').hidden = true; toast('Демо тези й цілі повернуто.'); },
   'close-panel'() { $('#panel').hidden = true; return false; },
   'open-settings'() { showPanel('settings', true); return false; },
+  retry() { refresh(true); return false; },
   'import-csv'() { pickFile('.csv,text/csv', importCsv); return false; },
   export() { exportJson(); return false; },
   'import-json'() { pickFile('.json,application/json', importJson); return false; }

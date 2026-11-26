@@ -60,7 +60,7 @@ export function liveModel(user, market) {
     per('h', 'ПІВРОКУ', wret('r26w'), spM.r26w ?? null),
     per('ytd', 'З ПОЧАТКУ РОКУ', wret('ytd'), spM.ytd ?? null),
     per('y', 'РІК', wret('r52w'), spM.r52w ?? null),
-    { id: 'a', label: 'УВЕСЬ ЧАС', pct: invested ? (equity / invested - 1) * 100 : null, usd: equity - invested, sp: null }
+    { id: 'a', label: 'УВЕСЬ ЧАС', pct: hasPrices && invested ? (equity / invested - 1) * 100 : null, usd: hasPrices ? equity - invested : null, sp: null }
   ];
 
   const beta = wavg(positions.map((p) => ({ v: p.metric.beta, w: p.value })));
@@ -129,6 +129,8 @@ export function liveModel(user, market) {
   };
 }
 
-export function buildModel(user, market) {
-  return user.positions.length ? liveModel(user, market || {}) : demoModel(user);
+export function buildModel(user, market, status) {
+  const m = user.positions.length ? liveModel(user, market || {}) : demoModel(user);
+  m.status = status || { state: 'idle' };
+  return m;
 }

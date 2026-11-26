@@ -72,6 +72,35 @@ function positionsBlock(model, state) {
     ${model.hasKey ? '' : '<p class="hint" style="margin-top:10px">Без ключа Finnhub ціни дорівнюють ціні покупки. Додай ключ у налаштуваннях.</p>'}`;
 }
 
+function statusBanner(model) {
+  if (model.isDemo) return '';
+  const st = model.status || {};
+  let title = '', text = '', btn = '';
+  if (!model.hasKey) {
+    title = 'ЦІНИ ЩЕ НЕ ПІДТЯГНУТІ';
+    text = 'Позиції є, але без ключа Finnhub немає цін, зростання, P/E, новин і звітів. Встав безкоштовний ключ у налаштуваннях.';
+    btn = '<button type="button" class="btn btn-primary" data-act="open-settings">ДОДАТИ КЛЮЧ</button>';
+  } else if (st.state === 'loading') {
+    title = 'ОНОВЛЮЮ ДАНІ';
+    text = `<span id="status-msg">${esc(st.msg)}</span>`;
+  } else if (st.state === 'error') {
+    title = 'НЕ ВДАЛОСЯ ОНОВИТИ ДАНІ';
+    text = esc(st.msg);
+    btn = `<button type="button" class="btn btn-primary" data-act="retry">СПРОБУВАТИ ЩЕ</button>${st.code === 'KEY' ? '<button type="button" class="btn" data-act="open-settings">ЗМІНИТИ КЛЮЧ</button>' : ''}`;
+  } else if (!model.hasPrices) {
+    title = 'ЦІН ЩЕ НЕМАЄ';
+    text = 'Натисни оновити, щоб підтягнути дані з Finnhub.';
+    btn = '<button type="button" class="btn btn-primary" data-act="retry">ОНОВИТИ</button>';
+  } else if (st.missing && st.missing.length) {
+    title = 'НЕ ДЛЯ ВСІХ ТІКЕРІВ Є ЦІНИ';
+    text = `Finnhub не знайшов ${esc(st.missing.join(', '))}. Перевір написання тікера.`;
+  } else return '';
+  return `<div class="card onboard" role="status" style="margin-bottom:24px;border-color:${st.state === 'error' ? 'var(--orange)' : 'var(--edge)'}">
+    <div class="label ${st.state === 'error' ? 'warn' : ''}">${title}</div><p class="hint" style="color:var(--body)">${text}</p>
+    ${btn ? `<div style="display:flex;flex-wrap:wrap;gap:8px">${btn}</div>` : ''}
+  </div>`;
+}
+
 export default {
   id: 'overview',
   num: '01',
@@ -94,6 +123,7 @@ export default {
     const ownCount = data.isDemo ? data.quotes.filter((q) => q.own).length : data.positions.length;
 
     return `
+    ${statusBanner(data)}
     ${data.isDemo ? onboarding(data.hasKey) + (state.adding === 'pos' ? positionForm(null) : '') + '<div style="height:24px"></div>' : ''}
     <div class="split">
       <div class="main">
