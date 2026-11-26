@@ -58,3 +58,33 @@ export function projectionChart({ mid, lo, hi, target, startYear }) {
     <text x="636" y="240" fill="var(--faint)" font-family="IBM Plex Mono, monospace" font-size="8" text-anchor="end">${startYear + y}</text>
   </svg>`;
 }
+
+// Порівняння портфеля з S&P 500 за всі періоди: пари смуг від нульової осі.
+export function comparisonBars(periods, selId, fmt) {
+  const rows = periods.filter((p) => p.pct != null || p.sp != null);
+  if (!rows.length) return '<p class="hint" style="margin-top:12px">Дохідність з’явиться після першого оновлення цін.</p>';
+  const max = Math.max(1, ...rows.flatMap((p) => [Math.abs(p.pct ?? 0), Math.abs(p.sp ?? 0)]));
+  const bar = (v, cls) => {
+    if (v == null) return `<span class="cb-bar"><span class="cb-na mono faint">Н/Д</span></span>`;
+    const w = (Math.abs(v) / max) * 50;
+    const side = v >= 0 ? `left:50%;width:${w.toFixed(1)}%` : `left:${(50 - w).toFixed(1)}%;width:${w.toFixed(1)}%`;
+    return `<span class="cb-bar"><i class="${cls}" style="${side}"></i></span>`;
+  };
+  return `<div class="cb" role="table" aria-label="Портфель проти S&amp;P 500 за періоди">
+    ${rows.map((p) => `<button type="button" class="cb-row ${p.id === selId ? 'on' : ''}" data-act="per" data-id="${p.id}" role="row">
+      <span class="mono cb-l">${p.label}</span>
+      <span class="cb-bars">${bar(p.pct, 'me')}${bar(p.sp, 'sp')}</span>
+      <span class="cb-v"><span class="num ${p.pct == null ? 'faint' : p.pct >= 0 ? 'up' : 'down'}">${p.pct == null ? 'Н/Д' : fmt(p.pct)}</span><span class="num muted">${p.sp == null ? 'Н/Д' : fmt(p.sp)}</span></span>
+    </button>`).join('')}
+  </div>`;
+}
+
+// Великий річний діапазон для картки акції замість графіка ціни.
+export function rangeDetail(q, priceFmt) {
+  if (q.lo == null || q.hi == null) return '<p class="hint">Річного діапазону ще немає.</p>';
+  const pos = Math.min(1, Math.max(0, (q.price - q.lo) / ((q.hi - q.lo) || 1)));
+  return `<div class="rd">
+    <div class="rd-track"><i style="left:calc(${(pos * 100).toFixed(1)}% - 2px)"></i></div>
+    <div class="rd-l mono"><span>МІН ${priceFmt(q.lo)}</span><span class="rd-now">ЗАРАЗ ${priceFmt(q.price)}</span><span>МАКС ${priceFmt(q.hi)}</span></div>
+  </div>`;
+}

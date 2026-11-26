@@ -1,70 +1,131 @@
-import { esc, money, dec, signed, tone, arrow, dayMonth } from '../lib/format.js';
-import { comparisonChart } from '../lib/charts.js';
+import { esc, money, dec, signed, tone, arrow, dayMonth, price } from '../lib/format.js';
+import { comparisonBars } from '../lib/charts.js';
 
-const IMPACT = { pro: ['ЗА ТЕЗУ', 'up'], con: ['ПРОТИ ТЕЗИ', 'down'], neutral: ['НЕЙТРАЛЬНО', 'faint'] };
-export { IMPACT };
+export const IMPACT = { pro: ['ЗА ТЕЗУ', 'up'], con: ['ПРОТИ ТЕЗИ', 'down'], neutral: ['НЕЙТРАЛЬНО', 'faint'] };
 
 const fmtMetric = (m, v) => {
+  if (v == null) return 'Н/Д';
   if (m.kind === 'pct') return v === 0 ? '0' : signed(v);
   if (m.kind === 'num2') return dec(v, 2);
   return dec(v) + '%';
 };
-const metricTone = (m) => {
-  if (m.kind !== 'pct' || m.you === 0) return '';
-  return m.you >= 0 ? 'up' : 'down';
-};
+const metricTone = (m) => (m.kind !== 'pct' || !m.you ? '' : m.you >= 0 ? 'up' : 'down');
+
+function positionForm(pos) {
+  const p = pos || {};
+  return `<form class="card" data-form="pos" style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
+    <div class="label">${pos ? 'ЗМІНИТИ ПОЗИЦІЮ ' + esc(p.t) : 'НОВА ПОЗИЦІЯ'}</div>
+    <div class="form-grid">
+      <label class="field"><span class="mono muted">ТІКЕР</span><input name="t" required maxlength="10" value="${esc(p.t || '')}" ${pos ? 'readonly' : ''} placeholder="VOO" autocomplete="off"></label>
+      <label class="field"><span class="mono muted">КІЛЬКІСТЬ АКЦІЙ</span><input name="qty" type="number" step="any" min="0" required value="${p.qty ?? ''}" inputmode="decimal"></label>
+      <label class="field"><span class="mono muted">СЕРЕДНЯ ЦІНА ПОКУПКИ, $</span><input name="cost" type="number" step="any" min="0" required value="${p.cost ?? ''}" inputmode="decimal"></label>
+      <label class="field"><span class="mono muted">ЦІЛЬОВА ЧАСТКА, % (НЕОБОВ’ЯЗКОВО)</span><input name="target" type="number" step="1" min="0" max="100" value="${p.target ?? ''}" inputmode="numeric"></label>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <button type="submit" class="btn btn-primary">ЗБЕРЕГТИ</button>
+      <button type="button" class="btn" data-act="cancel-form">СКАСУВАТИ</button>
+      ${pos ? `<button type="button" class="btn" data-act="pos-del" data-id="${esc(p.t)}" style="margin-left:auto">ВИДАЛИТИ</button>` : ''}
+    </div>
+  </form>`;
+}
+
+function onboarding(hasKey) {
+  return `<div class="card onboard">
+    <div class="label">ЗАРАЗ ТИ БАЧИШ ДЕМО ДАНІ</div>
+    <ol>
+      <li>Додай позиції вручну або імпортуй CSV з Interactive Brokers.</li>
+      <li>${hasKey ? 'Ключ Finnhub уже збережено.' : 'Встав безкоштовний ключ Finnhub у налаштуваннях, щоб підтягувались ціни, P/E, бета, новини й звіти.'}</li>
+      <li>Познач цільові частки, щоб бачити вихід за алокації.</li>
+    </ol>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <button type="button" class="btn btn-primary" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>
+      <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV З IBKR</button>
+      ${hasKey ? '' : '<button type="button" class="btn" data-act="open-settings">ДОДАТИ КЛЮЧ</button>'}
+    </div>
+  </div>`;
+}
+
+function positionsBlock(model, state) {
+  const editing = state.adding === 'pos' ? null : model.positions.find((p) => p.t === state.editPos);
+  return `
+    <div class="sec-head" style="margin-top:34px">
+      <h2>ПОЗИЦІЇ</h2><span class="mono muted" style="flex:1">${model.positions.length} У ПОРТФЕЛІ</span>
+      <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV</button>
+      <button type="button" class="btn btn-primary" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>
+    </div>
+    ${state.adding === 'pos' ? positionForm(null) : ''}
+    ${editing ? positionForm(editing) : ''}
+    <div class="scroll-x">
+      <div class="pos-grid pos-head"><span>ТІКЕР</span><span class="r">К-СТЬ</span><span class="r">СЕРЕДНЯ</span><span class="r">ЦІНА</span><span class="r">ВАРТІСТЬ</span><span class="r">ПРИБУТОК</span><span class="r">ЦІЛЬ</span><span></span></div>
+      ${model.positions.slice().sort((a, b) => b.value - a.value).map((p) => `
+        <div class="pos-grid pos-row">
+          <span><span class="tk" style="font-size:18px">${esc(p.t)}</span>${p.dp != null ? `<span class="mono ${tone(p.dp)}" style="display:block;font-size:10px">${signed(p.dp)} ДЕНЬ</span>` : ''}</span>
+          <span class="num r">${dec(p.qty, p.qty % 1 ? 2 : 0)}</span>
+          <span class="num r muted">${price(p.cost)}</span>
+          <span class="num r">${p.price != null ? price(p.price) : '<span class="faint">Н/Д</span>'}</span>
+          <span class="num r">${money(p.value)}</span>
+          <span class="num r ${p.pl == null ? 'faint' : tone(p.pl)}">${p.pl == null ? 'Н/Д' : arrow(p.pl) + money(p.pl) + ' · ' + dec(p.plPct) + '%'}</span>
+          <span class="num r muted">${p.target != null ? p.target + '%' : '·'}</span>
+          <button type="button" class="icon-btn" data-act="pos-edit" data-id="${esc(p.t)}" aria-label="Змінити ${esc(p.t)}" style="font-size:16px">✎</button>
+        </div>`).join('')}
+    </div>
+    ${model.hasKey ? '' : '<p class="hint" style="margin-top:10px">Без ключа Finnhub ціни дорівнюють ціні покупки. Додай ключ у налаштуваннях.</p>'}`;
+}
 
 export default {
   id: 'overview',
   num: '01',
   label: 'ОГЛЯД ПОРТФЕЛЯ',
-  hero: ({ data }) => [money(data.portfolio.value), 'ВАРТІСТЬ ПОРТФЕЛЯ · IBKR'],
+  hero: ({ data }) => [money(data.portfolio.value), data.isDemo ? 'ДЕМО ПОРТФЕЛЬ' : 'ВАРТІСТЬ ПОРТФЕЛЯ'],
   summary: ({ data }) => {
     const d = data.portfolio.periods[0];
-    return { text: money(data.portfolio.value) + ' · ' + signed(d.pct) + ' ЗА ДЕНЬ', cls: tone(d.pct) };
+    return { text: money(data.portfolio.value) + (d.pct != null ? ' · ' + signed(d.pct) + ' ЗА ДЕНЬ' : ''), cls: d.pct != null ? tone(d.pct) : 'muted' };
   },
   render({ data, state, today }) {
     const p = data.portfolio;
-    const per = p.periods.find((x) => x.id === state.per) || p.periods[3];
-    const diff = per.pct - per.sp;
-    const over = p.allocation.filter((a) => a.actual - a.target > 5);
-    const scale = 100 / 70;
+    const per = p.periods.find((x) => x.id === state.per) || p.periods.find((x) => x.id === 'y') || p.periods[0];
+    const over = p.allocation.filter((a) => a.target != null && a.actual - a.target > 5);
+    const maxA = Math.max(70, ...p.allocation.map((a) => Math.max(a.actual, a.target ?? 0) + 5));
+    const scale = 100 / maxA;
     const top = data.news.filter((n) => n.top).slice(0, 3);
     const nextReport = data.earnings[0];
-    const nextThesis = data.theses.find((t) => t.status === 'ok' && /ЗВІТУ/.test(t.review));
-    const profit = p.value - p.invested;
-    const ownCount = data.quotes.filter((q) => q.own).length;
+    const nextThesis = data.theses.find((t) => t.status === 'ok' && /ЗВІТ/.test(t.review));
+    const profit = p.value - p.cash - p.invested;
+    const ownCount = data.isDemo ? data.quotes.filter((q) => q.own).length : data.positions.length;
 
     return `
+    ${data.isDemo ? onboarding(data.hasKey) + (state.adding === 'pos' ? positionForm(null) : '') + '<div style="height:24px"></div>' : ''}
     <div class="split">
       <div class="main">
         <div class="pills" role="group" aria-label="Період">
           ${p.periods.map((x) => `<button type="button" class="pill ${x.id === per.id ? 'on' : ''}" data-act="per" data-id="${x.id}" aria-pressed="${x.id === per.id}">${x.label}</button>`).join('')}
         </div>
         <div class="change">
-          <span class="money ${tone(per.usd)}">${arrow(per.usd)}${money(per.usd)}</span>
-          <span class="pct ${tone(per.pct)}">${signed(per.pct)}</span>
-          <span class="mono muted" style="font-size:12px">S&amp;P 500 ${signed(per.sp)} · РІЗНИЦЯ ${signed(diff, ' П.П.')}</span>
+          ${per.pct == null ? '<span class="pct faint">Н/Д</span>' : `
+          <span class="money ${tone(per.usd ?? 0)}">${per.usd != null ? arrow(per.usd) + money(per.usd) : ''}</span>
+          <span class="pct ${tone(per.pct)}">${signed(per.pct)}</span>`}
+          <span class="mono muted" style="font-size:12px">S&amp;P 500 ${per.sp != null ? signed(per.sp) : 'Н/Д'}${per.sp != null && per.pct != null ? ' · РІЗНИЦЯ ' + signed(per.pct - per.sp, ' П.П.') : ''}</span>
         </div>
-        ${comparisonChart(per)}
-        <div class="legend mono muted" style="margin-top:4px">
-          <span><i style="border-top:2.5px solid var(--ink)"></i>ПОРТФЕЛЬ</span>
-          <span><i style="border-top:2px dashed var(--faint)"></i>S&amp;P 500</span>
-          <span>${per.since}</span>
+        ${comparisonBars(p.periods, per.id, (v) => signed(v))}
+        <div class="legend mono muted" style="margin-top:8px">
+          <span><i style="height:7px;background:var(--ink);border-radius:2px"></i>ПОРТФЕЛЬ</span>
+          <span><i style="height:7px;background:var(--edge);border-radius:2px"></i>S&amp;P 500</span>
         </div>
+        ${data.isDemo ? '' : '<p class="hint" style="margin-top:8px">Дохідність за періоди рахується за поточними частками, ніби ти тримав їх увесь період. «Увесь час» рахується від твоєї ціни покупки.</p>'}
 
         <div class="sec-head" style="margin-top:34px">
           <h2>АЛОКАЦІЇ</h2><span class="mono muted">ВЕРТИКАЛЬНА РИСКА ЦЕ ЦІЛЬ</span>
         </div>
         ${p.allocation.map((a) => {
-          const off = Math.abs(a.actual - a.target) > 5;
+          const off = a.target != null && Math.abs(a.actual - a.target) > 5;
           return `<div class="alloc-row">
             <div><div class="tk" style="font-size:19px">${esc(a.t)}</div><div class="mono faint" style="font-size:10px">${esc(a.n)}</div></div>
-            <div class="track"><div class="fill ${off ? 'over' : ''}" style="width:${Math.min(100, a.actual * scale).toFixed(1)}%"></div><div class="tgt" style="left:calc(${(a.target * scale).toFixed(1)}% - 1px)"></div></div>
-            <div style="text-align:right"><span class="tk ${off ? 'warn' : ''}" style="font-size:22px">${a.actual}%</span><span class="mono muted"> ЦІЛЬ ${a.target}%</span></div>
+            <div class="track"><div class="fill ${off ? 'over' : ''}" style="width:${Math.min(100, a.actual * scale).toFixed(1)}%"></div>${a.target != null ? `<div class="tgt" style="left:calc(${(a.target * scale).toFixed(1)}% - 1px)"></div>` : ''}</div>
+            <div style="text-align:right"><span class="tk ${off ? 'warn' : ''}" style="font-size:22px">${a.actual}%</span><span class="mono muted"> ${a.target != null ? 'ЦІЛЬ ' + a.target + '%' : 'БЕЗ ЦІЛІ'}</span></div>
           </div>`;
         }).join('')}
         ${over.length ? `<p class="hint" style="margin-top:10px">${over.map((a) => `${esc(a.t)} перевищує ціль на ${a.actual - a.target} п.п.`).join(' ')} Деталі у секції «Діпи і хаї».</p>` : ''}
+        ${data.isDemo ? '' : positionsBlock(data, state)}
       </div>
 
       <aside class="side">
@@ -73,24 +134,26 @@ export default {
           <span class="h">ПОКАЗНИК</span><span class="h" style="text-align:right">ТИ</span><span class="h" style="text-align:right">S&amp;P 500</span>
           ${p.metrics.map((m) => `<span>${esc(m.label)}</span><span class="r ${metricTone(m)}">${fmtMetric(m, m.you)}</span><span class="r muted">${fmtMetric(m, m.sp)}</span>`).join('')}
         </div>
-        <p class="hint">Бета ${dec(p.beta, 2)} означає, що портфель у середньому рухається на ${Math.round(Math.abs(p.beta - 1) * 100)}% ${p.beta >= 1 ? 'сильніше' : 'слабше'} за ринок, і вгору, і вниз.</p>
+        ${p.beta != null ? `<p class="hint">Бета ${dec(p.beta, 2)} означає, що портфель ${Math.abs(p.beta - 1) < 0.03 ? 'рухається приблизно як ринок' : `у середньому рухається на ${Math.round(Math.abs(p.beta - 1) * 100)}% ${p.beta > 1 ? 'сильніше' : 'слабше'} за ринок, і вгору, і вниз`}.</p>` : ''}
+        ${data.isDemo ? '' : '<p class="hint">Волатильність, просідання і коефіцієнт Шарпа з’являться, коли підключимо історію цін.</p>'}
 
         <div class="label" style="margin-top:14px">ВАЖЛИВЕ</div>
-        ${nextReport ? `<div class="now-card is-now"><span class="mono" style="padding-top:3px">ЗАРАЗ</span><div><div class="t">ЗВІТ ${esc(nextReport.t)}</div><div class="mono muted">ЧЕРЕЗ ${nextReport.in} ДН.</div></div></div>` : ''}
+        ${nextReport ? `<div class="now-card is-now"><span class="mono" style="padding-top:3px">${nextReport.in <= 7 ? 'ЗАРАЗ' : 'СКОРО'}</span><div><div class="t">ЗВІТ ${esc(nextReport.t)}</div><div class="mono muted">${nextReport.in === 0 ? 'СЬОГОДНІ' : 'ЧЕРЕЗ ' + nextReport.in + ' ДН.'}</div></div></div>` : ''}
         ${nextThesis ? `<div class="now-card"><span class="mono muted" style="padding-top:3px">ДАЛІ</span><div><div class="t">ПЕРЕГЛЯНУТИ ТЕЗУ ${esc(nextThesis.t)}</div><div class="mono muted">${esc(nextThesis.review)}</div></div></div>` : ''}
         ${top.map((n) => {
-          const d = new Date(today); d.setDate(d.getDate() - n.days);
-          const [txt, cls] = IMPACT[n.impact];
-          return `<div class="news-mini"><span class="mono faint">${dayMonth(d)}</span><div><span class="tk" style="margin-right:8px">${esc(n.t)}</span>${esc(n.title)}<div class="mono ${cls}" style="font-size:10px">${txt}</div></div></div>`;
+          const imp = n.impact ? IMPACT[n.impact] : null;
+          const title = n.url ? `<a class="news-link" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title);
+          return `<div class="news-mini"><span class="mono faint">${dayMonth(new Date(n.at))}</span><div><span class="tk" style="margin-right:8px">${esc(n.t)}</span>${title}${imp ? `<div class="mono ${imp[1]}" style="font-size:10px">${imp[0]}</div>` : ''}</div></div>`;
         }).join('')}
+        ${!nextReport && !top.length ? '<p class="hint">Події з’являться після оновлення даних.</p>' : ''}
       </aside>
     </div>
 
     <div class="stats" style="margin-top:34px">
-      <div class="stat"><div class="label">ВНЕСЕНО</div><div class="v">${money(p.invested)}</div><div class="mono muted">ПРИБУТОК <span class="${tone(profit)}">${money(profit)}</span></div></div>
-      <div class="stat"><div class="label">ДИВІДЕНДИ ЗА РІК</div><div class="v">${money(p.dividendsYear)}</div><div class="mono muted">ДОХІДНІСТЬ ${dec(p.dividendYield)}%</div></div>
+      <div class="stat"><div class="label">ВНЕСЕНО</div><div class="v">${money(p.invested)}</div><div class="mono muted">ПРИБУТОК <span class="${tone(profit)}">${arrow(profit)}${money(profit)}</span></div></div>
+      <div class="stat"><div class="label">ДИВІДЕНДИ ЗА РІК${p.dividendsEstimate ? ' · ОЦІНКА' : ''}</div><div class="v">${money(p.dividendsYear)}</div><div class="mono muted">ДОХІДНІСТЬ ${dec(p.dividendYield)}%</div></div>
       <div class="stat"><div class="label">ПОЗИЦІЙ</div><div class="v">${ownCount} + ${p.watchCount}</div><div class="mono muted">У ПОРТФЕЛІ · У СПОСТЕРЕЖЕННІ</div></div>
-      <div class="stat"><div class="label">ГОТІВКА В IBKR</div><div class="v">${money(p.cash)}</div><div class="mono muted">${Math.round(p.cash / p.value * 100)}% ПОРТФЕЛЯ</div></div>
+      <div class="stat"><div class="label">ГОТІВКА</div><div class="v">${money(p.cash)}</div><div class="mono muted">${p.value ? Math.round((p.cash / p.value) * 100) : 0}% ПОРТФЕЛЯ</div></div>
     </div>`;
   }
 };
