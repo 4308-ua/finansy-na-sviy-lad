@@ -402,3 +402,22 @@ body { font: 14px/1.5 var(--num); }
   .pills::-webkit-scrollbar { display: none; }
   .pill { flex: none; }
 }
+
+/* ---------- Графік портфеля ---------- */
+.chart-wrap { position: relative; margin-top: 8px; }
+.pchart { width: 100%; height: 260px; display: block; touch-action: pan-y; }
+.pchart .ax { fill: var(--faint); font-family: var(--num); font-size: 11px; }
+.pc-dot { position: absolute; width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: var(--ink); border: 2px solid var(--bg); pointer-events: none; }
+.chart-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; margin-top: 10px; min-height: 40px; }
+.chart-head .when { font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: .04em; }
+.chart-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; }
+.toggle { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
+.toggle input { accent-color: var(--soft); width: 16px; height: 16px; }
+.chart-empty { height: 260px; display: grid; place-items: center; color: var(--muted); font-size: 13px; border: 1px dashed var(--line-2); border-radius: 10px; margin-top: 8px; text-align: center; padding: 16px; }
+@media (max-width: 720px) { .pchart, .chart-empty { height: 200px; } }
+.chart-wrap .ax { position: absolute; font-family: var(--num); font-size: 11px; color: var(--faint); pointer-events: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-wrap .ax-y { right: 0; transform: translateY(-50%); }
+.chart-wrap .ax-x { bottom: 2px; }
+.chart-head .money { font-family: var(--num); font-size: clamp(22px, 2.6vw, 28px); font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.chart-head .pct { font-family: var(--num); font-size: clamp(15px, 1.8vw, 18px); font-weight: 600; font-variant-numeric: tabular-nums; }
+.chart-head .money:not(.up):not(.down) { color: var(--head); }

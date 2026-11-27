@@ -3,7 +3,9 @@ import * as store from './lib/store.js';
 import * as cloud from './lib/cloud.js';
 import { parseIbkr } from './lib/ibkr.js';
 import { buildModel } from './lib/model.js';
-import { esc, money, dec, isoWeek, lines } from './lib/format.js';
+import { portfolioSeries, riskStats, demoSeries } from './lib/history.js';
+import { fmtAxis } from './lib/charts.js';
+import { esc, money, dec, isoWeek, lines, signed, tone, arrow } from './lib/format.js';
 import overview from './sections/overview.js';
 import dips from './sections/dips.js';
 import thesis from './sections/thesis.js';
@@ -20,7 +22,7 @@ const MARKET_KEY = 'fnsl:market:v2';
 // ---------- Стан ----------
 const saved = store.load() || {};
 const ui = {
-  open: 'overview', per: 'y', mode: 'all', sel: null, th: null, nt: 'ALL', g: null,
+  open: 'overview', per: 'y', range: '1M', showSp: false, mode: 'all', sel: null, th: null, nt: 'ALL', g: null,
   ...(saved.ui || {}), adding: null, editPos: null, prefill: ''
 };
 const user = {
@@ -46,10 +48,12 @@ let model;
 let loading = false;
 let syncing = false;
 let started = false;
+const hist = {}; // range -> { series, at, missing, loading, error }
+const HIST_TTL = { '1D': 5 * 60e3, '1W': 15 * 60e3 };
 
 const cloudPayload = () => {
-  const { open, per, mode, sel, th, nt, g } = ui;
-  return { ...user, ui: { open, per, mode, sel, th, nt, g } };
+  const { open, per, range, showSp, mode, sel, th, nt, g } = ui;
+  return { ...user, ui: { open, per, range, showSp, mode, sel, th, nt, g } };
 };
 
 let saveTimer;
@@ -71,6 +75,20 @@ function rebuild() {
   model.hasKey = !!session && !!server?.finnhub;
   model.source = user.source;
   model.flex = user.flex;
+  const range = ui.range || '1M';
+  if (model.isDemo) {
+    const pr = Object.fromEntries(model.portfolio.periods.map((p) => [p.id, p]));
+    const map = { '1D': ['d', 1], '1W': ['w', 1], '1M': ['m', 1], '3M': ['y', 0.3], 'YTD': ['y', 0.9], '1Y': ['y', 1], '5Y': ['a', 1.4] };
+    const [k, f] = map[range];
+    model.chart = { range, s: demoSeries(range, model.portfolio.value, pr[k].pct * f, pr[k].sp * f) };
+    model.risk = null;
+  } else {
+    const h = hist[range];
+    const s = h?.series ? portfolioSeries(model.positions, +user.cash || 0, h.series) : null;
+    model.chart = { range, s, loading: h?.loading && !s, error: h?.error };
+    const y = hist['1Y']?.series ? portfolioSeries(model.positions, +user.cash || 0, hist['1Y'].series) : null;
+    model.risk = riskStats(y);
+  }
 }
 
 function render() {
@@ -98,6 +116,72 @@ function render() {
       ${isOpen ? `<div class="section-body" id="body-${s.id}">${s.render(c)}</div>` : ''}
     </section>`;
   }).join('');
+  bindChart();
+}
+
+// Наведення на графік показує вартість і зміну в точці.
+function bindChart() {
+  const c = model.__chart;
+  const svg = document.getElementById('pchart');
+  if (!c || !svg) return;
+  const { g, s, range } = c;
+  const n = s.v.length;
+  const cur = document.getElementById('pc-cursor'), dot = document.getElementById('pc-dot');
+  const elM = document.getElementById('ch-money'), elP = document.getElementById('ch-pct'), elW = document.getElementById('ch-when');
+  const orig = [elM.outerHTML, elP.outerHTML, elW.innerHTML];
+  const full = (ts) => {
+    const d = new Date(ts);
+    const date = d.getDate() + ' ' + ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'][d.getMonth()] + ' ' + d.getFullYear();
+    return (range === '1D' || range === '1W' ? fmtAxis(ts, '1D') + ' · ' : '') + date;
+  };
+  const show = (e) => {
+    const r = svg.getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * g.W;
+    const i = Math.max(0, Math.min(n - 1, Math.round((x / g.pw) * (n - 1))));
+    const [px, py] = g.pts[i];
+    cur.setAttribute('x1', px); cur.setAttribute('x2', px); cur.setAttribute('visibility', 'visible');
+    dot.hidden = false; dot.style.left = (px / g.W) * 100 + '%'; dot.style.top = (py / g.H) * 100 + '%';
+    const d = s.v[i] - s.v[0], pct = (s.v[i] / s.v[0] - 1) * 100;
+    const m = document.getElementById('ch-money'), p = document.getElementById('ch-pct');
+    m.className = 'money'; m.textContent = money(s.v[i]);
+    p.className = 'pct ' + tone(d); p.textContent = arrow(d) + money(d) + ' · ' + signed(pct);
+    elW.textContent = full(s.ts[i]).toUpperCase();
+  };
+  const hide = () => {
+    cur.setAttribute('visibility', 'hidden'); dot.hidden = true;
+    document.getElementById('ch-money').outerHTML = orig[0];
+    document.getElementById('ch-pct').outerHTML = orig[1];
+    elW.innerHTML = orig[2];
+  };
+  svg.addEventListener('pointermove', show);
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('pointercancel', hide);
+}
+
+function resetHistory() {
+  for (const k of Object.keys(hist)) delete hist[k];
+  loadHistory(ui.range || '1M');
+  if ((ui.range || '1M') !== '1Y') loadHistory('1Y');
+}
+
+async function loadHistory(range, force) {
+  if (!session) return;
+  const owned = user.positions.map((p) => p.t);
+  if (!owned.length) return;
+  const h = hist[range];
+  if (h?.loading) return;
+  if (!force && h?.series && Date.now() - h.at < (HIST_TTL[range] || 60 * 60e3)) return;
+  hist[range] = { ...(h || {}), loading: true, error: null };
+  if (range === ui.range) render();
+  try {
+    const res = await cloud.call('history', { tickers: owned, range });
+    const ok = Object.keys(res.series || {}).length > 0;
+    hist[range] = { series: res.series, at: Date.now(), missing: res.missing, loading: false, error: ok ? null : 'Не вдалося отримати історію цін. Спробуй пізніше.' };
+  } catch (e) {
+    hist[range] = { ...(h || {}), loading: false, error: e.message };
+  }
+  if (range === ui.range || range === '1Y') render();
 }
 
 // ---------- Підказки ----------
@@ -162,7 +246,7 @@ async function syncIbkr(force, quiet) {
     const changed = before !== JSON.stringify(user.positions.map((p) => [p.t, p.qty]));
     if (!quiet || changed) toast(`З IBKR отримано ${user.positions.length} позицій${res.skipped?.length ? ', пропущено ' + res.skipped.join(', ') : ''}.`);
     render();
-    if (changed) refreshMarket(false, true);
+    if (changed) { refreshMarket(false, true); resetHistory(); }
   } catch (e) {
     if (!quiet || e.code !== 'FLEX_WAIT') toast(e.message);
   } finally {
@@ -180,7 +264,7 @@ async function startSession(s) {
       const d = row.data;
       for (const k of ['positions', 'watch', 'theses', 'goals']) if (Array.isArray(d[k])) user[k] = d[k];
       for (const k of ['cash', 'cashTarget', 'source', 'flex']) if (k in d) user[k] = d[k];
-      if (d.ui) Object.assign(ui, { per: d.ui.per ?? ui.per, mode: d.ui.mode ?? ui.mode, th: d.ui.th ?? ui.th, g: d.ui.g ?? ui.g });
+      if (d.ui) Object.assign(ui, { per: d.ui.per ?? ui.per, range: d.ui.range ?? ui.range, showSp: d.ui.showSp ?? ui.showSp, mode: d.ui.mode ?? ui.mode, th: d.ui.th ?? ui.th, g: d.ui.g ?? ui.g });
       store.save(cloudPayload());
     } else {
       await cloud.saveState(cloudPayload());
@@ -189,6 +273,8 @@ async function startSession(s) {
   try { server = await cloud.call('status'); } catch (e) { server = null; status = { state: 'error', msg: e.message }; }
   render();
   if (server?.flex) await syncIbkr(false, true);
+  loadHistory(ui.range || '1M');
+  if ((ui.range || '1M') !== '1Y') loadHistory('1Y');
   await refreshMarket(false, true);
 }
 
@@ -199,7 +285,7 @@ function endSession() {
 }
 
 // Автооновлення, поки вкладка відкрита.
-setInterval(() => { if (session && document.visibilityState === 'visible') refreshMarket(false, true); }, AUTO_MS);
+setInterval(() => { if (session && document.visibilityState === 'visible') { refreshMarket(false, true); if (ui.range === '1D' || ui.range === '1W') loadHistory(ui.range); } }, AUTO_MS);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && session && (!quoteAt || Date.now() - quoteAt > AUTO_MS)) refreshMarket(false, true);
 });
@@ -229,6 +315,7 @@ function importCsv(text) {
     persist(); render();
     toast(`Імпортовано ${positions.length} позицій${skipped.length ? ', пропущено ' + skipped.join(', ') : ''}.`, () => { user.positions = before; persist(); render(); });
     refreshMarket(false, true);
+    resetHistory();
   } catch (e) {
     toast(e.message || 'Не вдалося розібрати CSV.');
   }
@@ -342,6 +429,7 @@ const actions = {
     return false;
   },
   per(id) { ui.per = id; },
+  range(id) { ui.range = id; loadHistory(id); },
   mode(id) { ui.mode = id; },
   sel(id) { ui.sel = id; },
   nt(id) { ui.nt = id; },
@@ -460,7 +548,7 @@ document.addEventListener('submit', (e) => {
     user.watch = user.watch.filter((x) => x !== t);
     ui.adding = null; ui.editPos = null; ui.open = 'overview';
     toast(isNew ? `${t} додано.` : `${t} оновлено.`);
-    if (isNew) setTimeout(() => refreshMarket(false, true), 50);
+    if (isNew) setTimeout(() => { refreshMarket(false, true); resetHistory(); }, 50);
   } else if (kind === 'watch') {
     const t = (v.t || '').trim().toUpperCase();
     if (!TICKER.test(t)) { toast('Тікер виглядає неправильно.'); return; }
@@ -489,6 +577,7 @@ document.addEventListener('input', (e) => {
   document.getElementById('goal-out').innerHTML = renderOut(g, new Date().getFullYear());
 });
 document.addEventListener('change', (e) => {
+  if (e.target.dataset.toggle === 'sp') { ui.showSp = e.target.checked; persist(); render(); return; }
   if (e.target.dataset.goal) persist();
   const noteId = e.target.dataset.note;
   if (noteId) {

@@ -197,6 +197,78 @@ async function flex(force: boolean) {
   return { error: 'IBKR ще готує звіт. Спробуй за хвилину.', code: 'FLEX_WAIT' };
 }
 
+
+// ---------- Історія цін (для графіків) ----------
+// Основне джерело Yahoo Finance chart API, запасне Stooq (лише денні дані).
+const RANGES: Record<string, { y: string; i: string; ttl: number; days: number }> = {
+  '1D': { y: '1d', i: '5m', ttl: 5 * MIN, days: 1 },
+  '1W': { y: '5d', i: '30m', ttl: 15 * MIN, days: 7 },
+  '1M': { y: '1mo', i: '1d', ttl: 6 * HOUR, days: 31 },
+  '3M': { y: '3mo', i: '1d', ttl: 6 * HOUR, days: 92 },
+  'YTD': { y: 'ytd', i: '1d', ttl: 6 * HOUR, days: 366 },
+  '1Y': { y: '1y', i: '1d', ttl: 6 * HOUR, days: 366 },
+  '5Y': { y: '5y', i: '1wk', ttl: 24 * HOUR, days: 1830 }
+};
+const UA = { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36', 'Accept': 'application/json,text/csv,*/*' };
+
+async function yahoo(t: string, r: { y: string; i: string }) {
+  for (const host of ['query1', 'query2']) {
+    try {
+      const res = await fetch(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(t)}?range=${r.y}&interval=${r.i}&includePrePost=false`, { headers: UA });
+      if (!res.ok) continue;
+      const j = await res.json();
+      const x = j?.chart?.result?.[0];
+      const ts: number[] = x?.timestamp || [];
+      const cl: (number | null)[] = x?.indicators?.quote?.[0]?.close || [];
+      const out = { ts: [] as number[], c: [] as number[] };
+      ts.forEach((v, k) => { const c = cl[k]; if (typeof c === 'number' && isFinite(c)) { out.ts.push(v * 1000); out.c.push(Math.round(c * 10000) / 10000); } });
+      if (out.ts.length > 1) return { ...out, src: 'yahoo' };
+    } catch { /* пробуємо далі */ }
+  }
+  return null;
+}
+
+async function stooq(t: string, days: number) {
+  try {
+    const res = await fetch(`https://stooq.com/q/d/l/?s=${encodeURIComponent(t.toLowerCase().replace('.', '-'))}.us&i=d`, { headers: UA });
+    if (!res.ok) return null;
+    const lines = (await res.text()).trim().split('\n').slice(1);
+    const from = Date.now() - days * DAY;
+    const out = { ts: [] as number[], c: [] as number[] };
+    for (const ln of lines) {
+      const [d, , , , c] = ln.split(',');
+      const ms = Date.parse(d + 'T21:00:00Z');
+      const v = parseFloat(c);
+      if (ms >= from && isFinite(v)) { out.ts.push(ms); out.c.push(v); }
+    }
+    return out.ts.length > 1 ? { ...out, src: 'stooq' } : null;
+  } catch { return null; }
+}
+
+async function history(tickers: string[], range: string) {
+  const r = RANGES[range] || RANGES['1Y'];
+  const list = [...new Set([...tickers, 'SPY'])].slice(0, 30);
+  const keys = list.map((t) => `hist:${range}:${t}`);
+  const { data: rows } = await admin.from('fin_cache').select('key,data,at').in('key', keys);
+  const cache = new Map<string, CacheRow>((rows || []).map((x: CacheRow) => [x.key, x]));
+  const out: Record<string, unknown> = {};
+  const fresh: CacheRow[] = [];
+  const missing: string[] = [];
+  const work = list.map((t) => async () => {
+    const key = `hist:${range}:${t}`;
+    const hit = cache.get(key);
+    if (hit && Date.now() - new Date(hit.at).getTime() < r.ttl && hit.data) { out[t] = hit.data; return; }
+    let data = await yahoo(t, r);
+    if (!data && r.i !== '5m' && r.i !== '30m') data = await stooq(t, r.days);
+    if (data) { out[t] = data; fresh.push({ key, data, at: new Date().toISOString() }); }
+    else if (hit?.data) out[t] = hit.data;
+    else missing.push(t);
+  });
+  for (let k = 0; k < work.length; k += 4) await Promise.all(work.slice(k, k + 4).map((f) => f()));
+  if (fresh.length) await admin.from('fin_cache').upsert(fresh);
+  return { range, series: out, missing };
+}
+
 // ---------- Вхід ----------
 Deno.serve(async (req) => {
   const origin = req.headers.get('Origin');
@@ -217,6 +289,7 @@ Deno.serve(async (req) => {
     if (body.action === 'status') return json({ finnhub: !!FINNHUB_KEY, flex: !!(FLEX_TOKEN && FLEX_QUERY) }, 200, origin);
     if (body.action === 'market') return json(await market(clean(body.owned), clean(body.watch), !!body.force), 200, origin);
     if (body.action === 'flex') return json(await flex(!!body.force), 200, origin);
+    if (body.action === 'history') return json(await history(clean(body.tickers), String(body.range || '1Y')), 200, origin);
     return json({ error: 'Невідома дія.' }, 400, origin);
   } catch (e) {
     console.error(e);

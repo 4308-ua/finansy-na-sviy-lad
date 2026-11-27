@@ -88,3 +88,49 @@ export function rangeDetail(q, priceFmt) {
     <div class="rd-l mono"><span>МІН ${priceFmt(q.lo)}</span><span class="rd-now">ЗАРАЗ ${priceFmt(q.price)}</span><span>МАКС ${priceFmt(q.hi)}</span></div>
   </div>`;
 }
+
+// Графік вартості портфеля як в IBKR: лінія, легка заливка, базова лінія від початку періоду,
+// за бажанням S&P 500, приведений до тієї ж стартової вартості. Повертає html і точки для наведення.
+const fmtAxis = (ts, range) => {
+  const d = new Date(ts);
+  const M = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
+  if (range === '1D') return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  if (range === '1W') return d.getDate() + ' ' + M[d.getMonth()];
+  if (range === '5Y') return M[d.getMonth()] + ' ' + String(d.getFullYear()).slice(2);
+  return d.getDate() + ' ' + M[d.getMonth()];
+};
+const shortMoney = (n) => (n >= 1e6 ? '$' + (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? '$' + (n / 1e3).toFixed(1) + 'k' : '$' + Math.round(n));
+
+export function portfolioChart(s, { range, showSp }) {
+  const W = 800, H = 240, top = 12, bottom = 26, right = 58, pw = W - right, ph = H - top - bottom;
+  const n = s.v.length;
+  const spN = showSp && s.sp ? s.sp.map((x) => (s.v[0] * x) / s.sp[0]) : null;
+  const all = spN ? [...s.v, ...spN] : s.v;
+  let mn = Math.min(...all), mx = Math.max(...all);
+  const pad = (mx - mn || mx * 0.01 || 1) * 0.08; mn -= pad; mx += pad;
+  const X = (i) => (n > 1 ? (i / (n - 1)) * pw : 0);
+  const Y = (v) => top + ((mx - v) / (mx - mn)) * ph;
+  const pts = s.v.map((v, i) => [X(i), Y(v)]);
+  const line = pts.map((p) => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const area = `M0,${(top + ph).toFixed(1)} L${line.replace(/ /g, ' L')} L${pw.toFixed(1)},${(top + ph).toFixed(1)} Z`;
+  const up = s.v[n - 1] >= s.v[0];
+  const col = up ? 'var(--green)' : 'var(--red)';
+  const base = Y(s.v[0]);
+  const yt = [mx - pad, (mx + mn) / 2, mn + pad];
+  const xt = [0, 0.33, 0.66, 1].map((k) => Math.round(k * (n - 1)));
+  const html = `<svg id="pchart" class="pchart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Вартість портфеля за період" preserveAspectRatio="none">
+    ${yt.map((v) => `<line x1="0" x2="${pw}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="var(--line)" stroke-width="1" vector-effect="non-scaling-stroke"></line>`).join('')}
+    <line x1="0" x2="${pw}" y1="${base.toFixed(1)}" y2="${base.toFixed(1)}" stroke="var(--edge)" stroke-dasharray="3 4" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+    <path d="${area}" fill="${col}" fill-opacity=".08"></path>
+    ${spN ? `<polyline points="${spN.map((v, i) => X(i).toFixed(1) + ',' + Y(v).toFixed(1)).join(' ')}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"></polyline>` : ''}
+    <polyline points="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></polyline>
+    <line id="pc-cursor" x1="0" x2="0" y1="${top}" y2="${top + ph}" stroke="var(--muted)" stroke-width="1" vector-effect="non-scaling-stroke" visibility="hidden"></line>
+    <rect id="pc-hit" x="0" y="0" width="${pw}" height="${H}" fill="transparent"></rect>
+  </svg>
+  ${yt.map((v) => `<span class="ax ax-y" style="top:${((Y(v) / H) * 100).toFixed(2)}%">${shortMoney(v)}</span>`).join('')}
+  ${xt.map((i, k) => `<span class="ax ax-x" style="left:${((X(i) / W) * 100).toFixed(2)}%;transform:translateX(${k === 0 ? '0' : k === 3 ? '-100%' : '-50%'})">${fmtAxis(s.ts[i], range)}</span>`).join('')}
+  <span id="pc-dot" class="pc-dot" hidden></span>`;
+  return { html, pts, W, pw, H };
+}
+
+export { fmtAxis };

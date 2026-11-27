@@ -1,5 +1,6 @@
 import { esc, money, dec, signed, tone, arrow, dayMonth, price } from '../lib/format.js';
-import { comparisonBars } from '../lib/charts.js';
+import { portfolioChart } from '../lib/charts.js';
+import { RANGES } from '../lib/history.js';
 
 export const IMPACT = { pro: ['ЗА ТЕЗУ', 'up'], con: ['ПРОТИ ТЕЗИ', 'down'], neutral: ['НЕЙТРАЛЬНО', 'faint'] };
 
@@ -122,6 +123,52 @@ function statusBanner(model) {
   </div>`;
 }
 
+function chartBlock(data, state) {
+  const ch = data.chart || {};
+  const range = ch.range || state.range || '1M';
+  const tabs = RANGES.map((r) => `<button type="button" class="pill ${r.id === range ? 'on' : ''}" data-act="range" data-id="${r.id}" aria-pressed="${r.id === range}">${r.label}</button>`).join('');
+  let head = '', body = '';
+  const s = ch.s;
+  if (s && s.v.length > 1) {
+    const d = s.v[s.v.length - 1] - s.v[0], pct = (s.v[s.v.length - 1] / s.v[0] - 1) * 100;
+    const sp = s.sp ? (s.sp[s.sp.length - 1] / s.sp[0] - 1) * 100 : null;
+    const g = portfolioChart(s, { range, showSp: !!state.showSp });
+    data.__chart = { g, s, range };
+    head = `<span class="money ${tone(d)}" id="ch-money">${arrow(d)}${money(d)}</span>
+      <span class="pct ${tone(pct)}" id="ch-pct">${signed(pct)}</span>
+      <span class="when" id="ch-when">${sp != null ? 'S&amp;P 500 ' + signed(sp) + ' · РІЗНИЦЯ ' + signed(pct - sp, ' П.П.') : 'ЗА ПЕРІОД'}</span>`;
+    body = `<div class="chart-wrap" id="chart-wrap">${g.html}</div>
+      ${s.missing?.length ? `<p class="hint">Немає історії для ${esc(s.missing.join(', '))}, їх у графіку немає.</p>` : ''}`;
+  } else {
+    data.__chart = null;
+    const msg = ch.loading ? 'Завантажую графік.' : ch.error ? esc(ch.error) : data.session ? 'Графік з\u2019явиться після оновлення даних.' : 'Увійди, щоб побачити графік свого портфеля.';
+    body = `<div class="chart-empty">${msg}</div>`;
+  }
+  return `<div class="chart-tools">
+      <div class="pills" role="group" aria-label="Період графіка">${tabs}</div>
+      <label class="toggle"><input type="checkbox" data-toggle="sp" ${state.showSp ? 'checked' : ''}> ПОРІВНЯТИ З S&amp;P 500</label>
+    </div>
+    <div class="chart-head">${head}</div>
+    ${body}
+    ${data.isDemo || !s ? '' : '<p class="hint" style="margin-top:6px">Графік рахується за поточною кількістю акцій, тож покупки й продажі всередині періоду в ньому не видно.</p>'}`;
+}
+
+function riskMetrics(data) {
+  const r = data.risk, p = data.portfolio;
+  if (!r) return p.metrics;
+  const div = p.metrics.find((m) => /Дивіденд/.test(m.label));
+  const list = [
+    { label: 'Дохідність за рік', you: r.total, sp: r.spTotal, kind: 'pct' },
+    { label: 'Альфа, спрощено', you: r.beta != null && r.spTotal != null ? r.total - r.beta * r.spTotal : null, sp: 0, kind: 'pct' },
+    { label: 'Бета', you: r.beta, sp: 1, kind: 'num2' },
+    { label: 'Волатильність', you: r.vol, sp: r.spVol, kind: 'plain' },
+    { label: 'Макс. просідання', you: r.mdd, sp: r.spMdd, kind: 'pct' },
+    { label: 'Коефіцієнт Шарпа', you: r.sharpe, sp: r.spSharpe, kind: 'num2' }
+  ];
+  if (div) list.push(div);
+  return list.filter((m) => m.you != null);
+}
+
 export default {
   id: 'overview',
   num: '01',
@@ -148,21 +195,7 @@ export default {
     ${data.isDemo ? onboarding(data) + (state.adding === 'pos' ? positionForm(null) : '') + '<div style="height:24px"></div>' : ''}
     <div class="split">
       <div class="main">
-        <div class="pills" role="group" aria-label="Період">
-          ${p.periods.map((x) => `<button type="button" class="pill ${x.id === per.id ? 'on' : ''}" data-act="per" data-id="${x.id}" aria-pressed="${x.id === per.id}">${x.label}</button>`).join('')}
-        </div>
-        <div class="change">
-          ${per.pct == null ? '<span class="pct faint">Н/Д</span>' : `
-          <span class="money ${tone(per.usd ?? 0)}">${per.usd != null ? arrow(per.usd) + money(per.usd) : ''}</span>
-          <span class="pct ${tone(per.pct)}">${signed(per.pct)}</span>`}
-          <span class="mono muted" style="font-size:12px">S&amp;P 500 ${per.sp != null ? signed(per.sp) : 'Н/Д'}${per.sp != null && per.pct != null ? ' · РІЗНИЦЯ ' + signed(per.pct - per.sp, ' П.П.') : ''}</span>
-        </div>
-        ${comparisonBars(p.periods, per.id, (v) => signed(v))}
-        <div class="legend mono muted" style="margin-top:8px">
-          <span><i style="height:7px;background:var(--ink);border-radius:2px"></i>ПОРТФЕЛЬ</span>
-          <span><i style="height:7px;background:var(--edge);border-radius:2px"></i>S&amp;P 500</span>
-        </div>
-        ${data.isDemo ? '' : '<p class="hint" style="margin-top:8px">Дохідність за періоди рахується за поточними частками, ніби ти тримав їх увесь період. «Увесь час» рахується від твоєї ціни покупки.</p>'}
+        ${chartBlock(data, state)}
 
         <div class="sec-head" style="margin-top:34px">
           <h2>АЛОКАЦІЇ</h2><span class="mono muted">ВЕРТИКАЛЬНА РИСКА ЦЕ ЦІЛЬ</span>
@@ -183,10 +216,11 @@ export default {
         <div class="label">ПРОТИ S&amp;P 500 · ЗА РІК</div>
         <div class="mtable">
           <span class="h">ПОКАЗНИК</span><span class="h" style="text-align:right">ТИ</span><span class="h" style="text-align:right">S&amp;P 500</span>
-          ${p.metrics.map((m) => `<span>${esc(m.label)}</span><span class="r ${metricTone(m)}">${fmtMetric(m, m.you)}</span><span class="r muted">${fmtMetric(m, m.sp)}</span>`).join('')}
+          ${riskMetrics(data).map((m) => `<span>${esc(m.label)}</span><span class="r ${metricTone(m)}">${fmtMetric(m, m.you)}</span><span class="r muted">${fmtMetric(m, m.sp)}</span>`).join('')}
         </div>
-        ${p.beta != null ? `<p class="hint">Бета ${dec(p.beta, 2)} означає, що портфель ${Math.abs(p.beta - 1) < 0.03 ? 'рухається приблизно як ринок' : `у середньому рухається на ${Math.round(Math.abs(p.beta - 1) * 100)}% ${p.beta > 1 ? 'сильніше' : 'слабше'} за ринок, і вгору, і вниз`}.</p>` : ''}
-        ${data.isDemo ? '' : '<p class="hint">Волатильність, просідання і коефіцієнт Шарпа з’являться, коли підключимо історію цін.</p>'}
+        ${(data.risk?.beta ?? p.beta) != null ? `<p class="hint">Бета ${dec(data.risk?.beta ?? p.beta, 2)} означає, що портфель ${Math.abs((data.risk?.beta ?? p.beta) - 1) < 0.03 ? 'рухається приблизно як ринок' : `у середньому рухається на ${Math.round(Math.abs((data.risk?.beta ?? p.beta) - 1) * 100)}% ${(data.risk?.beta ?? p.beta) > 1 ? 'сильніше' : 'слабше'} за ринок, і вгору, і вниз`}.</p>` : ''}
+        ${data.isDemo || data.risk ? '' : '<p class="hint">Волатильність, просідання і коефіцієнт Шарпа з’являться, коли завантажиться річна історія цін.</p>'}
+        ${data.risk ? '<p class="hint">Ризики пораховано за денними цінами за останній рік. Шарп рахується зі ставкою без ризику 4%.</p>' : ''}
 
         <div class="label" style="margin-top:14px">ВАЖЛИВЕ</div>
         ${nextReport ? `<div class="now-card is-now"><span class="mono" style="padding-top:3px">${nextReport.in <= 7 ? 'ЗАРАЗ' : 'СКОРО'}</span><div><div class="t">ЗВІТ ${esc(nextReport.t)}</div><div class="mono muted">${nextReport.in === 0 ? 'СЬОГОДНІ' : 'ЧЕРЕЗ ' + nextReport.in + ' ДН.'}</div></div></div>` : ''}
