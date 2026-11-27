@@ -61,10 +61,10 @@ export default {
             <span class="mono muted" style="font-size:12px;letter-spacing:.08em">${esc(th.t)} · ${esc(th.kind)} · ВІДКРИТО ${esc(th.opened)}</span>
             <span class="chip ${STATUS[th.status].chip}">${STATUS[th.status].label}</span>
           </div>
-          <h3 class="big" style="font-size:clamp(32px,4vw,46px);text-transform:uppercase">${esc(th.title)}</h3>
+          <h3 class="big" style="font-size:clamp(20px,2.4vw,26px);text-transform:uppercase">${esc(th.title)}</h3>
           <div class="procon">
-            <div class="col pro"><div class="label up" style="margin-bottom:4px">▲ ПІДТВЕРДИТЬ</div>${th.pro.map((x) => `<div class="item">${esc(x)}</div>`).join('') || '<div class="item hint">Не заповнено</div>'}</div>
-            <div class="col con"><div class="label down" style="margin-bottom:4px">▼ ЗЛАМАЄ</div>${th.con.map((x) => `<div class="item">${esc(x)}</div>`).join('') || '<div class="item hint">Не заповнено</div>'}</div>
+            <div class="col pro"><div class="label up" style="margin-bottom:4px">▴ ПІДТВЕРДИТЬ</div>${th.pro.map((x) => `<div class="item">${esc(x)}</div>`).join('') || '<div class="item hint">Не заповнено</div>'}</div>
+            <div class="col con"><div class="label down" style="margin-bottom:4px">▾ ЗЛАМАЄ</div>${th.con.map((x) => `<div class="item">${esc(x)}</div>`).join('') || '<div class="item hint">Не заповнено</div>'}</div>
           </div>
           <div>
             <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 12px;margin-bottom:8px"><span class="label">ПЕРЕВІРКИ ПІСЛЯ ЗВІТІВ</span><span class="mono muted">СВІТЛА · ТРИМАЄТЬСЯ · ПОМАРАНЧЕВА · СУМНІВ · РАМКА · НАСТУПНА</span></div>

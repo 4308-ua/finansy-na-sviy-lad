@@ -71,14 +71,14 @@ function positionsBlock(model, state) {
       <div class="pos-grid pos-head"><span>ТІКЕР</span><span class="r">К-СТЬ</span><span class="r">СЕРЕДНЯ</span><span class="r">ЦІНА</span><span class="r">ВАРТІСТЬ</span><span class="r">ПРИБУТОК</span><span class="r">ЦІЛЬ</span><span></span></div>
       ${model.positions.slice().sort((a, b) => b.value - a.value).map((p) => `
         <div class="pos-grid pos-row">
-          <span><span class="tk" style="font-size:18px">${esc(p.t)}</span>${p.dp != null ? `<span class="mono ${tone(p.dp)}" style="display:block;font-size:10px">${signed(p.dp)} ДЕНЬ</span>` : ''}</span>
+          <span><span class="tk">${esc(p.t)}</span>${p.dp != null ? `<span class="mono ${tone(p.dp)}" style="display:block;font-size:10px">${signed(p.dp)} ДЕНЬ</span>` : ''}</span>
           <span class="num r">${dec(p.qty, p.qty % 1 ? 2 : 0)}</span>
           <span class="num r muted">${price(p.cost)}</span>
           <span class="num r">${p.price != null ? price(p.price) : '<span class="faint">Н/Д</span>'}</span>
           <span class="num r">${money(p.value)}</span>
           <span class="num r ${p.pl == null ? 'faint' : tone(p.pl)}">${p.pl == null ? 'Н/Д' : arrow(p.pl) + money(p.pl) + ' · ' + dec(p.plPct) + '%'}</span>
           <span class="num r muted">${p.target != null ? p.target + '%' : '·'}</span>
-          <button type="button" class="icon-btn" data-act="pos-edit" data-id="${esc(p.t)}" aria-label="Змінити ${esc(p.t)}" style="font-size:16px">✎</button>
+          <button type="button" class="icon-btn" data-act="pos-edit" data-id="${esc(p.t)}" aria-label="Змінити ${esc(p.t)}" style="font-size:15px;height:32px">✎</button>
         </div>`).join('')}
     </div>
     ${model.hasKey ? '' : '<p class="hint" style="margin-top:10px">Поки немає живих цін, вартість рахується за ціною покупки.</p>'}`;
@@ -170,9 +170,9 @@ export default {
         ${p.allocation.map((a) => {
           const off = a.target != null && Math.abs(a.actual - a.target) > 5;
           return `<div class="alloc-row">
-            <div><div class="tk" style="font-size:19px">${esc(a.t)}</div><div class="mono faint" style="font-size:10px">${esc(a.n)}</div></div>
+            <div><div class="tk">${esc(a.t)}</div><div class="mono faint" style="font-size:10px">${esc(a.n)}</div></div>
             <div class="track"><div class="fill ${off ? 'over' : ''}" style="width:${Math.min(100, a.actual * scale).toFixed(1)}%"></div>${a.target != null ? `<div class="tgt" style="left:calc(${(a.target * scale).toFixed(1)}% - 1px)"></div>` : ''}</div>
-            <div style="text-align:right"><span class="tk ${off ? 'warn' : ''}" style="font-size:22px">${a.actual}%</span><span class="mono muted"> ${a.target != null ? 'ЦІЛЬ ' + a.target + '%' : 'БЕЗ ЦІЛІ'}</span></div>
+            <div style="text-align:right"><span class="numv ${off ? 'warn' : ''}">${a.actual}%</span><span class="mono muted"> ${a.target != null ? 'ЦІЛЬ ' + a.target + '%' : 'БЕЗ ЦІЛІ'}</span></div>
           </div>`;
         }).join('')}
         ${over.length ? `<p class="hint" style="margin-top:10px">${over.map((a) => `${esc(a.t)} перевищує ціль на ${a.actual - a.target} п.п.`).join(' ')} Деталі у секції «Діпи і хаї».</p>` : ''}

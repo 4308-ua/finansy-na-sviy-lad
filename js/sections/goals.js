@@ -39,7 +39,7 @@ export function renderOut(g, startYear) {
       <div class="stat"><div class="label">ПОТРІБНО НА МІСЯЦЬ</div><div class="v">${money(req)}</div><div class="mono muted">ЩОБ ВСТИГНУТИ ДО ${startYear + g.y}</div></div>
       <div class="stat"><div class="label">ВНЕСЕШ САМ</div><div class="v">${money(own)}</div><div class="mono muted">РЕШТА ЦЕ СКЛАДНИЙ ВІДСОТОК</div></div>
     </div>
-    <p style="margin-top:16px;font-size:17px;font-weight:800" class="${ok ? 'up' : 'warn'}">${ok
+    <p style="margin-top:14px;font-size:15px;font-weight:700" class="${ok ? 'up' : 'warn'}">${ok
       ? `Досягнеш цілі у ${startYear + hit} році, запас ${money(end - g.target)}.`
       : `Не вистачає ${money(g.target - end)}. Додай ${money(req - g.m)} на місяць або збільш горизонт.`}</p>`;
 }
@@ -84,7 +84,7 @@ export default {
         ${list.map((x) => {
           const p = Math.min(100, (x.saved / x.target) * 100);
           return `<button type="button" class="goal-card ${g && x.id === g.id && !adding ? 'on' : ''}" data-act="g" data-id="${esc(x.id)}">
-            <span class="row"><span class="tk" style="font-size:18px">${esc(x.name)}</span><span class="mono muted" style="font-size:12px">${Math.round(p)}%</span></span>
+            <span class="row"><span class="tk">${esc(x.name)}</span><span class="mono muted" style="font-size:12px">${Math.round(p)}%</span></span>
             <span class="prog"><i style="width:${p.toFixed(1)}%"></i></span>
             <span class="mono muted" style="font-size:10px">${esc(x.type)} · ${money(x.saved)} З ${money(x.target)}</span>
           </button>`;
@@ -94,7 +94,7 @@ export default {
       <div class="main" style="display:flex;flex-direction:column;gap:16px">
         ${adding ? form() : g ? `
           <div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px">
-            <h3 class="big" style="font-size:46px">${esc(g.name)}</h3>
+            <h3 class="big" style="font-size:26px">${esc(g.name)}</h3>
             <span class="mono muted" style="font-size:12px">${money(g.target)} · ЗАРАЗ ${money(g.saved)}</span>
           </div>
           <div class="sliders">

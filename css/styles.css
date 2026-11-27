@@ -288,3 +288,117 @@ input[type=range] { width: 100%; accent-color: var(--soft); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .news-link { color: inherit; text-decoration: none; }
 .news-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ============================================================
+   Щільність і читабельність (v0.4)
+   Цифри звичайним шрифтом Inter з табличними цифрами, менші розміри,
+   вміст по центру з обмеженою шириною.
+   ============================================================ */
+:root {
+  --num: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --pad: 20px;
+  --maxw: 1240px;
+  --inline: max(var(--pad), calc((100% - var(--maxw)) / 2));
+}
+body { font: 14px/1.5 var(--num); }
+.mono { font-size: 10.5px; letter-spacing: .04em; }
+.label { font-family: var(--num); font-size: 12px; font-weight: 600; letter-spacing: .03em; }
+.hint { font-size: 12.5px; }
+
+/* Цифри й тікери */
+.num, .numv, .tk, .big, .stat .v, .trio .v, .change .money, .change .pct, #hero, .mtable .r, .cb-v .num {
+  font-family: var(--num); font-stretch: normal; font-variant-numeric: tabular-nums; letter-spacing: -.005em;
+}
+.num { font-size: 13px; }
+.numv { font-size: 15px; font-weight: 600; }
+.tk { font-size: 14px; font-weight: 600; }
+.big { font-weight: 700; line-height: 1.15; }
+#hero { font-size: clamp(28px, 3.4vw, 40px); font-weight: 600; letter-spacing: -.02em; }
+.change { margin-top: 10px; gap: 2px 14px; }
+.change .money { font-size: clamp(24px, 3vw, 32px); font-weight: 600; }
+.change .pct { font-size: clamp(18px, 2.2vw, 22px); font-weight: 600; }
+.stat .v { font-size: 22px; font-weight: 600; line-height: 1.25; }
+.trio .v { font-size: 17px; font-weight: 600; }
+.mtable .r { font-size: 13px; }
+
+/* Шапка */
+.masthead { padding: 10px var(--inline) 10px; gap: 10px 20px; }
+.brand { font-size: 14px; }
+.brand svg { width: 18px; height: 18px; }
+.mast-meta .mono { font-size: 10.5px; }
+.sq-btn { width: 32px; height: 32px; font-size: 15px; border-width: 1.5px; border-radius: 8px; }
+.tool { width: 38px; height: 32px; }
+
+/* Смуги секцій */
+.bar { height: 42px; padding: 0 var(--inline); grid-template-columns: 90px minmax(0, 1fr) 260px; }
+.bar-label { font-size: 16px; }
+.bar.is-open { height: 56px; }
+.bar.is-open .bar-label { font-size: clamp(22px, 2.6vw, 28px); }
+.section-body { padding: 18px var(--inline) 28px; }
+.panel { margin: 12px auto 0; max-width: min(760px, calc(100% - 2 * var(--pad))); padding: 14px 16px; }
+.foot { padding: 12px var(--inline); }
+
+/* Блоки */
+.split { gap: 20px 28px; }
+.split > .side { gap: 10px; flex-basis: 320px; }
+.stats { gap: 14px; }
+.stat { padding-top: 8px; }
+.sec-head { padding-bottom: 6px; }
+.sec-head h2 { font-family: var(--num); font-size: 17px; font-weight: 700; letter-spacing: .01em; }
+.card { padding: 14px 16px; }
+.now-card { padding: 10px 12px; }
+.now-card .t { font-family: var(--num); font-size: 14px; font-weight: 600; }
+.pill { height: 32px; padding: 0 11px; font-family: var(--num); font-size: 12px; font-weight: 600; font-stretch: normal; }
+.btn { height: 36px; padding: 0 12px; font-family: var(--num); font-size: 12.5px; font-weight: 600; font-stretch: normal; border-radius: 8px; }
+.chip { font-size: 10px; padding: 1px 7px; }
+.icon-btn { height: 32px; font-size: 20px; }
+
+/* Рядки */
+.alloc-row { grid-template-columns: 130px minmax(0, 1fr) 130px; gap: 14px; padding: 8px 0; }
+.mtable > span { padding: 6px 0; }
+.news-mini { padding: 7px 0; }
+.dh-row { padding: 8px 0; }
+.dh-grid { grid-template-columns: 80px 80px minmax(180px, 1fr) 80px 100px 130px; min-width: 700px; }
+.feed-row { padding: 8px 0; gap: 10px; }
+.pos-row { padding: 6px 0; }
+.pos-grid { grid-template-columns: 80px 60px 80px 80px 100px 150px 56px 36px; min-width: 700px; }
+.cb { margin-top: 12px; }
+.cb-row { grid-template-columns: 110px minmax(0, 1fr) 96px; padding: 5px 0; gap: 12px; }
+.cb-v { line-height: 1.25; }
+.cb-bar { height: 6px; }
+.list-card, .goal-card { padding: 10px 12px; }
+.list-card .ttl { font-family: var(--num); font-size: 13.5px; font-weight: 600; text-transform: none; }
+.procon .item { padding: 6px 0; }
+.rule { padding: 5px 0; }
+.timeline { height: 120px; margin-bottom: 12px; }
+.timeline .ev b { font-family: var(--num); font-size: 12px; font-weight: 600; font-stretch: normal; }
+.rtable { font-size: 13px; }
+.rtable > span { padding: 6px 0; }
+.sliders { gap: 14px; }
+
+@media (max-width: 720px) {
+  :root { --pad: 14px; }
+  #hero { font-size: 28px; }
+  .bar { grid-template-columns: 36px minmax(0, 1fr); height: 40px; }
+  .bar.is-open { height: 50px; }
+  .cb-row { grid-template-columns: 74px minmax(0, 1fr) 70px; gap: 8px; }
+  .cb-l { padding-left: 4px; }
+  .alloc-row { grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .alloc-row > .track { grid-column: 1 / -1; grid-row: 2; }
+  .alloc-row > div:last-child { text-align: right !important; }
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mast-title-row { gap: 6px 12px; }
+  #hero-sub { max-width: none; }
+}
+
+/* Шапка на телефоні в один рядок з кнопками, періоди гортаються вбік */
+@media (max-width: 720px) {
+  .masthead { position: relative; padding-top: 8px; }
+  .mast-left { flex-basis: 100%; }
+  .mast-meta { padding-right: 132px; gap: 2px 12px; }
+  .toolbar { position: absolute; top: 6px; right: var(--pad); padding: 2px 4px; }
+  .tool { width: 36px; height: 30px; }
+  .pills { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-inline: calc(-1 * var(--pad)); padding-inline: var(--pad); }
+  .pills::-webkit-scrollbar { display: none; }
+  .pill { flex: none; }
+}

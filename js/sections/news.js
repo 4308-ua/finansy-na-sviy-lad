@@ -8,7 +8,7 @@ function reportCard(r, isDemo) {
   const rows = r.rows || [];
   return `<aside class="side card" style="align-self:flex-start">
     <div class="mono muted">ОСТАННІЙ ЗВІТ · EPS ЗА 4 КВАРТАЛИ</div>
-    <div class="big" style="font-size:44px;margin:4px 0 10px">${esc(r.t)} ${esc(r.q)}</div>
+    <div class="big" style="font-size:24px;margin:4px 0 10px">${esc(r.t)} ${esc(r.q)}</div>
     ${rows.length ? `<div class="rtable">
       <span class="h">КВАРТАЛ</span><span class="h">ФАКТ</span><span class="h">ПРОГНОЗ</span><span class="h">СЮРПРИЗ</span>
       ${rows.map((x) => `<span>${x.quarter ? 'Q' + x.quarter + ' ' + x.year : esc(x.period)}</span><span class="num">${x.actual != null ? dec(x.actual, 2) : 'Н/Д'}</span><span class="num muted">${x.estimate != null ? dec(x.estimate, 2) : 'Н/Д'}</span><span class="num ${x.surprise != null ? tone(x.surprise) : 'faint'}">${x.surprise != null ? signed(x.surprise) : 'Н/Д'}</span>`).join('')}
@@ -61,7 +61,7 @@ export default {
           const title = n.url ? `<a class="news-link" href="${esc(n.url)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title);
           return `<div class="feed-row">
             <span class="mono faint">${dayMonth(new Date(n.at))}</span>
-            <span class="tk" style="font-size:16px">${esc(n.t)}</span>
+            <span class="tk">${esc(n.t)}</span>
             <span><span style="font-weight:600">${title}</span>
               ${n.summary ? `<span style="display:block;color:var(--muted);font-size:13px;margin-top:3px">${esc(n.summary)}</span>` : data.isDemo ? '<span style="display:block;color:var(--muted);font-size:13px;margin-top:3px">[Тут буде короткий зміст новини]</span>' : ''}</span>
             <span class="mono ${imp ? imp[1] : 'faint'}" style="font-size:10px;white-space:nowrap">${imp ? imp[0] : esc((n.source || '').toUpperCase())}</span>

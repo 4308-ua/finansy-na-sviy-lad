@@ -265,10 +265,16 @@ function accountHtml() {
   }
   if (!session) {
     return `<div class="label">ВХІД</div>
-      <p class="hint">Введи пошту, і прийде лист з кнопкою входу. Відкрий його на цьому ж пристрої і в цьому ж браузері. Пароль не потрібен.</p>
-      <form data-form="login" style="display:flex;gap:8px;flex-wrap:wrap">
-        <label class="field" style="flex:1 1 240px"><span class="mono muted">ПОШТА</span><input name="email" type="email" required autocomplete="email" inputmode="email" style="height:44px"></label>
-        <button type="submit" class="btn btn-primary" style="align-self:flex-end">НАДІСЛАТИ ЛИСТ</button>
+      <form data-form="login" style="display:flex;flex-direction:column;gap:10px">
+        <div class="form-grid">
+          <label class="field"><span class="mono muted">ПОШТА</span><input name="email" type="email" required autocomplete="email" inputmode="email"></label>
+          <label class="field"><span class="mono muted">ПАРОЛЬ</span><input name="password" type="password" autocomplete="current-password"></label>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button type="submit" class="btn btn-primary">УВІЙТИ</button>
+          <button type="button" class="btn" data-act="magic-link">НАДІСЛАТИ ПОСИЛАННЯ НА ПОШТУ</button>
+        </div>
+        <p class="hint">Вхід зберігається на пристрої, тож вводити пароль треба лише раз. Якщо пароля ще немає, увійди за посиланням і задай його в налаштуваннях.</p>
       </form>`;
   }
   const yes = '<span class="up">ПІДКЛЮЧЕНО</span>', no = '<span class="warn">НЕМАЄ СЕКРЕТУ</span>';
@@ -284,7 +290,11 @@ function accountHtml() {
       ${server?.flex ? '<button type="button" class="btn btn-primary" data-act="sync-ibkr">СИНХРОНІЗУВАТИ З IBKR</button>' : ''}
       <button type="button" class="btn" data-act="retry">ОНОВИТИ ЦІНИ</button>
       <button type="button" class="btn" data-act="logout">ВИЙТИ</button>
-    </div>`;
+    </div>
+    <form data-form="password" style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;margin-top:4px">
+      <label class="field" style="flex:1 1 220px"><span class="mono muted">ПАРОЛЬ ДЛЯ ВХОДУ НА ІНШИХ ПРИСТРОЯХ</span><input name="password" type="password" minlength="10" required autocomplete="new-password" placeholder="Щонайменше 10 символів"></label>
+      <button type="submit" class="btn">ЗБЕРЕГТИ ПАРОЛЬ</button>
+    </form>`;
 }
 
 function showPanel(kind, forceOpen) {
@@ -381,6 +391,15 @@ const actions = {
     return false;
   },
   'sync-ibkr'() { syncIbkr(true); return false; },
+  'magic-link'() {
+    const f = document.querySelector('form[data-form="login"]');
+    const email = (f?.email?.value || '').trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Введи пошту.'); f?.email?.focus(); return false; }
+    cloud.signIn(email)
+      .then(() => { f.outerHTML = `<p class="hint" style="color:var(--ink)">Лист надіслано на ${esc(email)}. Відкрий його на цьому пристрої і натисни кнопку входу.</p>`; })
+      .catch((err) => toast(err.message));
+    return false;
+  },
   logout() {
     cloud.signOut().then(() => { $('#panel').hidden = true; toast('Ти вийшов. Дані лишились у хмарі.'); });
     return false;
@@ -408,11 +427,17 @@ document.addEventListener('submit', (e) => {
 
   if (kind === 'login') {
     const email = (v.email || '').trim();
+    if (!v.password) { toast('Введи пароль або натисни «Надіслати посилання на пошту».'); return; }
     const btn = f.querySelector('button[type=submit]');
     btn.disabled = true;
-    cloud.signIn(email)
-      .then(() => { f.outerHTML = `<p class="hint" style="color:var(--ink)">Лист надіслано на ${esc(email)}. Відкрий його на цьому пристрої і натисни кнопку входу.</p>`; })
-      .catch((err) => { btn.disabled = false; toast(err.message); });
+    cloud.signInPassword(email, v.password).catch((err) => { btn.disabled = false; toast(err.message); });
+    return;
+  } else if (kind === 'password') {
+    const pw = v.password || '';
+    if (pw.length < 10) { toast('Пароль має бути щонайменше 10 символів.'); return; }
+    cloud.setPassword(pw)
+      .then(() => { f.reset(); toast('Пароль збережено. На інших пристроях входь поштою й паролем.'); })
+      .catch((err) => toast(err.message));
     return;
   } else if (kind === 'thesis') {
     const t = { id: 't' + Date.now(), t: v.t.trim().toUpperCase(), kind: v.kind, opened: stamp, status: 'check', title: v.title.trim(),

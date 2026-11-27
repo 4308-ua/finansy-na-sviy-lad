@@ -35,6 +35,25 @@ export async function signIn(email) {
   }
 }
 
+export async function signInPassword(email, password) {
+  if (!sb) throw new Error('Не вдалося завантажити модуль входу. Перевір інтернет.');
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) {
+    if (/invalid login credentials/i.test(error.message)) throw new Error('Неправильна пошта або пароль. Якщо пароль ще не задано, увійди за посиланням і задай його в налаштуваннях.');
+    if (/rate limit|too many/i.test(error.message)) throw new Error('Забагато спроб. Спробуй за кілька хвилин.');
+    throw new Error('Не вдалося увійти. ' + error.message);
+  }
+}
+
+export async function setPassword(password) {
+  const { error } = await sb.auth.updateUser({ password });
+  if (error) {
+    if (/weak|short|at least/i.test(error.message)) throw new Error('Пароль надто простий. Візьми щонайменше 10 символів.');
+    if (/different from the old/i.test(error.message)) throw new Error('Це той самий пароль, що й зараз.');
+    throw new Error('Не вдалося зберегти пароль. ' + error.message);
+  }
+}
+
 export async function signOut() { if (sb) await sb.auth.signOut(); }
 
 export async function loadState() {

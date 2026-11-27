@@ -61,7 +61,7 @@ export default {
             <span class="tk">${esc(r.t)}</span>
             <span class="num">${r.price != null ? price(r.price) : 'Н/Д'}</span>
             <span class="range" aria-label="Позиція в діапазоні ${Math.round(r.pos * 100)}%">${r.dd == null ? '' : `<i style="left:calc(${(r.pos * 100).toFixed(1)}% - 1.5px)"></i>`}</span>
-            <span class="num muted">${r.dd == null ? 'Н/Д' : r.dd === 0 ? 'НА МАКС.' : '▼ ' + r.dd + '%'}</span>
+            <span class="num muted">${r.dd == null ? 'Н/Д' : r.dd === 0 ? 'НА МАКС.' : '▾ ' + r.dd + '%'}</span>
             <span class="num">${peTxt(r)}</span>
             <span style="text-align:right"><span class="chip ${CHIP[r.verdict]}">${r.verdict}</span></span>
           </button>`).join('')}
@@ -71,13 +71,13 @@ export default {
       <aside class="side card detail">
         <div class="mono muted">${esc(sel.n || sel.t)} · ${sel.own ? 'У ПОРТФЕЛІ · ' + sel.share + '%' : 'СПОСТЕРЕЖЕННЯ'}</div>
         <div style="display:flex;align-items:baseline;justify-content:space-between;gap:12px">
-          <span class="big" style="font-size:58px;line-height:.9">${esc(sel.t)}</span>
+          <span class="big" style="font-size:30px">${esc(sel.t)}</span>
           <span class="chip ${CHIP[sel.verdict]}">${sel.verdict}</span>
         </div>
         ${sel.dp != null ? `<div class="mono ${tone(sel.dp)}">${signed(sel.dp)} СЬОГОДНІ</div>` : ''}
         ${rangeDetail(sel, price)}
         <div class="trio">
-          <div><div class="v">${sel.dd == null ? 'Н/Д' : sel.dd === 0 ? '0%' : '▼ ' + sel.dd + '%'}</div><div class="mono muted" style="font-size:10px">ВІД МАКСИМУМУ</div></div>
+          <div><div class="v">${sel.dd == null ? 'Н/Д' : sel.dd === 0 ? '0%' : '▾ ' + sel.dd + '%'}</div><div class="mono muted" style="font-size:10px">ВІД МАКСИМУМУ</div></div>
           <div><div class="v">${sel.pe != null ? dec(sel.pe) : 'Н/Д'}</div><div class="mono muted" style="font-size:10px">P/E ЗАРАЗ</div></div>
           <div><div class="v">${sel.pe5 != null ? dec(sel.pe5) : 'Н/Д'}</div><div class="mono muted" style="font-size:10px">СЕРЕДНЄ 5 Р.</div></div>
         </div>

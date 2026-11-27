@@ -15,7 +15,7 @@ export const short = (n) => {
 
 export const dec = (n, d = 1) => Math.abs(n).toFixed(d).replace('.', ',');
 
-export const arrow = (n) => (n >= 0 ? '▲ ' : '▼ ');
+export const arrow = (n) => (n >= 0 ? '▴ ' : '▾ ');
 
 export const signed = (n, suffix = '%', d = 1) => arrow(n) + dec(n, d) + suffix;
 
