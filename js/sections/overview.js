@@ -11,50 +11,62 @@ const fmtMetric = (m, v) => {
 };
 const metricTone = (m) => (m.kind !== 'pct' || !m.you ? '' : m.you >= 0 ? 'up' : 'down');
 
-function positionForm(pos) {
+function positionForm(pos, lock) {
   const p = pos || {};
+  const ro = lock ? 'readonly' : '';
   return `<form class="card" data-form="pos" style="display:flex;flex-direction:column;gap:12px;margin-top:12px">
     <div class="label">${pos ? 'ЗМІНИТИ ПОЗИЦІЮ ' + esc(p.t) : 'НОВА ПОЗИЦІЯ'}</div>
     <div class="form-grid">
       <label class="field"><span class="mono muted">ТІКЕР</span><input name="t" required maxlength="10" value="${esc(p.t || '')}" ${pos ? 'readonly' : ''} placeholder="VOO" autocomplete="off"></label>
-      <label class="field"><span class="mono muted">КІЛЬКІСТЬ АКЦІЙ</span><input name="qty" type="number" step="any" min="0" required value="${p.qty ?? ''}" inputmode="decimal"></label>
-      <label class="field"><span class="mono muted">СЕРЕДНЯ ЦІНА ПОКУПКИ, $</span><input name="cost" type="number" step="any" min="0" required value="${p.cost ?? ''}" inputmode="decimal"></label>
+      <label class="field"><span class="mono muted">КІЛЬКІСТЬ АКЦІЙ</span><input name="qty" type="number" step="any" min="0" required value="${p.qty ?? ''}" inputmode="decimal" ${ro}></label>
+      <label class="field"><span class="mono muted">СЕРЕДНЯ ЦІНА ПОКУПКИ, $</span><input name="cost" type="number" step="any" min="0" required value="${p.cost ?? ''}" inputmode="decimal" ${ro}></label>
       <label class="field"><span class="mono muted">ЦІЛЬОВА ЧАСТКА, % (НЕОБОВ’ЯЗКОВО)</span><input name="target" type="number" step="1" min="0" max="100" value="${p.target ?? ''}" inputmode="numeric"></label>
     </div>
+    ${lock ? '<p class="hint">Кількість і ціна приходять з IBKR. Тут можна змінити лише цільову частку.</p>' : ''}
     <div style="display:flex;flex-wrap:wrap;gap:8px">
       <button type="submit" class="btn btn-primary">ЗБЕРЕГТИ</button>
       <button type="button" class="btn" data-act="cancel-form">СКАСУВАТИ</button>
-      ${pos ? `<button type="button" class="btn" data-act="pos-del" data-id="${esc(p.t)}" style="margin-left:auto">ВИДАЛИТИ</button>` : ''}
+      ${pos && !lock ? `<button type="button" class="btn" data-act="pos-del" data-id="${esc(p.t)}" style="margin-left:auto">ВИДАЛИТИ</button>` : ''}
     </div>
   </form>`;
 }
 
-function onboarding(hasKey) {
+function onboarding(model) {
+  if (!model.session) {
+    return `<div class="card onboard">
+      <div class="label">ЗАРАЗ ТИ БАЧИШ ДЕМО ДАНІ</div>
+      <p class="hint" style="color:var(--body)">Увійди за поштою, і позиції та готівка підтягнуться з IBKR, а ціни, новини й звіти оновлюватимуться самі. Тези й цілі синхронізуються між пристроями.</p>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <button type="button" class="btn btn-primary" data-act="open-settings">УВІЙТИ</button>
+        <button type="button" class="btn" data-act="add" data-id="pos">+ ПОЗИЦІЯ ВРУЧНУ</button>
+        <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV</button>
+      </div>
+    </div>`;
+  }
   return `<div class="card onboard">
-    <div class="label">ЗАРАЗ ТИ БАЧИШ ДЕМО ДАНІ</div>
-    <ol>
-      <li>Додай позиції вручну або імпортуй CSV з Interactive Brokers.</li>
-      <li>${hasKey ? 'Ключ Finnhub уже збережено.' : 'Встав безкоштовний ключ Finnhub у налаштуваннях, щоб підтягувались ціни, P/E, бета, новини й звіти.'}</li>
-      <li>Познач цільові частки, щоб бачити вихід за алокації.</li>
-    </ol>
+    <div class="label">ПОЗИЦІЙ ЩЕ НЕМАЄ</div>
+    <p class="hint" style="color:var(--body)">${model.server?.flex ? 'Натисни синхронізацію, щоб забрати позиції з IBKR.' : 'Додай токен і Query ID від IBKR у секрети Supabase, і позиції підтягнуться самі. Поки можна додати їх вручну або з CSV.'}</p>
     <div style="display:flex;flex-wrap:wrap;gap:8px">
-      <button type="button" class="btn btn-primary" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>
-      <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV З IBKR</button>
-      ${hasKey ? '' : '<button type="button" class="btn" data-act="open-settings">ДОДАТИ КЛЮЧ</button>'}
+      ${model.server?.flex ? '<button type="button" class="btn btn-primary" data-act="sync-ibkr">СИНХРОНІЗУВАТИ З IBKR</button>' : ''}
+      <button type="button" class="btn" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>
+      <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV</button>
     </div>
   </div>`;
 }
 
 function positionsBlock(model, state) {
   const editing = state.adding === 'pos' ? null : model.positions.find((p) => p.t === state.editPos);
+  const ibkr = model.source === 'ibkr';
+  const asOf = model.flex?.asOf ? String(model.flex.asOf).replace(/^(\d{4})(\d{2})(\d{2})$/, '$3.$2.$1') : '';
   return `
     <div class="sec-head" style="margin-top:34px">
-      <h2>ПОЗИЦІЇ</h2><span class="mono muted" style="flex:1">${model.positions.length} У ПОРТФЕЛІ</span>
-      <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV</button>
-      <button type="button" class="btn btn-primary" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>
+      <h2>ПОЗИЦІЇ</h2><span class="mono muted" style="flex:1">${model.positions.length} У ПОРТФЕЛІ${ibkr ? ' · З IBKR' + (asOf ? ' · СТАН НА ' + asOf : '') : ''}</span>
+      ${ibkr ? '<button type="button" class="btn" data-act="sync-ibkr">СИНХРОНІЗУВАТИ</button>' : `<button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV</button>
+      <button type="button" class="btn btn-primary" data-act="add" data-id="pos">+ ПОЗИЦІЯ</button>`}
     </div>
+    ${model.flex?.warning ? `<p class="hint warn">IBKR повідомив так. ${esc(model.flex.warning)} Показую останні збережені позиції.</p>` : ''}
     ${state.adding === 'pos' ? positionForm(null) : ''}
-    ${editing ? positionForm(editing) : ''}
+    ${editing ? positionForm(editing, ibkr) : ''}
     <div class="scroll-x">
       <div class="pos-grid pos-head"><span>ТІКЕР</span><span class="r">К-СТЬ</span><span class="r">СЕРЕДНЯ</span><span class="r">ЦІНА</span><span class="r">ВАРТІСТЬ</span><span class="r">ПРИБУТОК</span><span class="r">ЦІЛЬ</span><span></span></div>
       ${model.positions.slice().sort((a, b) => b.value - a.value).map((p) => `
@@ -69,31 +81,40 @@ function positionsBlock(model, state) {
           <button type="button" class="icon-btn" data-act="pos-edit" data-id="${esc(p.t)}" aria-label="Змінити ${esc(p.t)}" style="font-size:16px">✎</button>
         </div>`).join('')}
     </div>
-    ${model.hasKey ? '' : '<p class="hint" style="margin-top:10px">Без ключа Finnhub ціни дорівнюють ціні покупки. Додай ключ у налаштуваннях.</p>'}`;
+    ${model.hasKey ? '' : '<p class="hint" style="margin-top:10px">Поки немає живих цін, вартість рахується за ціною покупки.</p>'}`;
 }
 
 function statusBanner(model) {
-  if (model.isDemo) return '';
+  if (model.isDemo && !model.session) return '';
   const st = model.status || {};
   let title = '', text = '', btn = '';
-  if (!model.hasKey) {
+  if (!model.session) {
     title = 'ЦІНИ ЩЕ НЕ ПІДТЯГНУТІ';
-    text = 'Позиції є, але без ключа Finnhub немає цін, зростання, P/E, новин і звітів. Встав безкоштовний ключ у налаштуваннях.';
-    btn = '<button type="button" class="btn btn-primary" data-act="open-settings">ДОДАТИ КЛЮЧ</button>';
+    text = 'Позиції є, але живі ціни, новини й звіти працюють після входу.';
+    btn = '<button type="button" class="btn btn-primary" data-act="open-settings">УВІЙТИ</button>';
   } else if (st.state === 'loading') {
     title = 'ОНОВЛЮЮ ДАНІ';
     text = `<span id="status-msg">${esc(st.msg)}</span>`;
+  } else if (model.server && !model.server.finnhub) {
+    title = 'ДОДАЙ КЛЮЧ FINNHUB';
+    text = 'У Supabase ще немає секрету FINNHUB_KEY, тому немає цін. Після додавання натисни «Спробувати ще».';
+    btn = '<button type="button" class="btn btn-primary" data-act="retry">СПРОБУВАТИ ЩЕ</button>';
   } else if (st.state === 'error') {
     title = 'НЕ ВДАЛОСЯ ОНОВИТИ ДАНІ';
     text = esc(st.msg);
-    btn = `<button type="button" class="btn btn-primary" data-act="retry">СПРОБУВАТИ ЩЕ</button>${st.code === 'KEY' ? '<button type="button" class="btn" data-act="open-settings">ЗМІНИТИ КЛЮЧ</button>' : ''}`;
+    btn = '<button type="button" class="btn btn-primary" data-act="retry">СПРОБУВАТИ ЩЕ</button>';
+  } else if (model.isDemo) {
+    return '';
   } else if (!model.hasPrices) {
     title = 'ЦІН ЩЕ НЕМАЄ';
-    text = 'Натисни оновити, щоб підтягнути дані з Finnhub.';
+    text = 'Натисни оновити, щоб підтягнути дані.';
     btn = '<button type="button" class="btn btn-primary" data-act="retry">ОНОВИТИ</button>';
   } else if (st.missing && st.missing.length) {
     title = 'НЕ ДЛЯ ВСІХ ТІКЕРІВ Є ЦІНИ';
     text = `Finnhub не знайшов ${esc(st.missing.join(', '))}. Перевір написання тікера.`;
+  } else if (st.partial) {
+    title = 'ЧАСТИНУ ДАНИХ ОНОВЛЮ ПІЗНІШЕ';
+    text = 'Безкоштовний Finnhub дає 60 запитів на хвилину. Ціни оновлено, решта підтягнеться за хвилину сама.';
   } else return '';
   return `<div class="card onboard" role="status" style="margin-bottom:24px;border-color:${st.state === 'error' ? 'var(--orange)' : 'var(--edge)'}">
     <div class="label ${st.state === 'error' ? 'warn' : ''}">${title}</div><p class="hint" style="color:var(--body)">${text}</p>
@@ -124,7 +145,7 @@ export default {
 
     return `
     ${statusBanner(data)}
-    ${data.isDemo ? onboarding(data.hasKey) + (state.adding === 'pos' ? positionForm(null) : '') + '<div style="height:24px"></div>' : ''}
+    ${data.isDemo ? onboarding(data) + (state.adding === 'pos' ? positionForm(null) : '') + '<div style="height:24px"></div>' : ''}
     <div class="split">
       <div class="main">
         <div class="pills" role="group" aria-label="Період">

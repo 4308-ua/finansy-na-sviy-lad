@@ -4,7 +4,7 @@ import { IMPACT } from './overview.js';
 const WINDOW = 120;
 
 function reportCard(r, isDemo) {
-  if (!r) return `<aside class="side card" style="align-self:flex-start"><div class="label">ОСТАННІЙ ЗВІТ</div><p class="hint">Дані про звіти з’являться після оновлення з ключем Finnhub.</p></aside>`;
+  if (!r) return `<aside class="side card" style="align-self:flex-start"><div class="label">ОСТАННІЙ ЗВІТ</div><p class="hint">Дані про звіти з’являться після входу й оновлення цін.</p></aside>`;
   const rows = r.rows || [];
   return `<aside class="side card" style="align-self:flex-start">
     <div class="mono muted">ОСТАННІЙ ЗВІТ · EPS ЗА 4 КВАРТАЛИ</div>
@@ -67,7 +67,7 @@ export default {
             <span class="mono ${imp ? imp[1] : 'faint'}" style="font-size:10px;white-space:nowrap">${imp ? imp[0] : esc((n.source || '').toUpperCase())}</span>
           </div>`;
         }).join('')}
-        ${feed.length ? '' : `<p class="hint" style="padding:12px 0">${data.hasKey ? 'Свіжих новин за 14 днів немає.' : 'Новини з’являться, коли додаси ключ Finnhub.'}</p>`}
+        ${feed.length ? '' : `<p class="hint" style="padding:12px 0">${data.hasKey ? 'Свіжих новин за 14 днів немає.' : 'Новини з’являться після входу й оновлення цін.'}</p>`}
       </div>
       ${reportCard(data.lastReport, data.isDemo)}
     </div>`;

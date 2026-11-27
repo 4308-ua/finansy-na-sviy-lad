@@ -1,6 +1,6 @@
 import * as demo from './data/demo.js';
 import * as store from './lib/store.js';
-import * as fh from './lib/finnhub.js';
+import * as cloud from './lib/cloud.js';
 import { parseIbkr } from './lib/ibkr.js';
 import { buildModel } from './lib/model.js';
 import { esc, money, dec, isoWeek, lines } from './lib/format.js';
@@ -14,6 +14,8 @@ const SECTIONS = [overview, dips, thesis, news, goals];
 const IDS = SECTIONS.map((s) => s.id);
 const clone = (x) => JSON.parse(JSON.stringify(x));
 const TICKER = /^[A-Z0-9.\-]{1,10}$/;
+const AUTO_MS = 5 * 60e3;
+const MARKET_KEY = 'fnsl:market:v2';
 
 // ---------- Стан ----------
 const saved = store.load() || {};
@@ -22,42 +24,64 @@ const ui = {
   ...(saved.ui || {}), adding: null, editPos: null, prefill: ''
 };
 const user = {
-  key: saved.key || '',
   positions: saved.positions || [],
   watch: saved.watch || [],
   cash: saved.cash ?? 0,
   cashTarget: saved.cashTarget ?? null,
+  source: saved.source || 'manual',
+  flex: saved.flex || null,
   theses: saved.theses || clone(demo.theses),
   goals: saved.goals || clone(demo.goals)
 };
 const fromHash = location.hash.slice(1);
 if (IDS.includes(fromHash)) ui.open = fromHash;
 
-const tickers = () => ({ owned: user.positions.map((p) => p.t), watch: user.watch });
+let session = null;
+let server = null; // { finnhub, flex }
 let status = { state: 'idle' };
-let market = fh.peekAll([...tickers().owned, ...tickers().watch]);
-let model = buildModel(user, market, status);
+let market = {};
+let quoteAt = null;
+try { const m = JSON.parse(localStorage.getItem(MARKET_KEY) || 'null'); if (m) { market = m.market || {}; quoteAt = m.quoteAt || null; } } catch { /* ignore */ }
+let model;
 let loading = false;
+let syncing = false;
+let started = false;
 
-function persist() {
+const cloudPayload = () => {
   const { open, per, mode, sel, th, nt, g } = ui;
-  store.save({ ui: { open, per, mode, sel, th, nt, g }, ...user });
+  return { ...user, ui: { open, per, mode, sel, th, nt, g } };
+};
+
+let saveTimer;
+function persist() {
+  store.save(cloudPayload());
+  if (!session) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => cloud.saveState(cloudPayload()).catch((e) => toast(e.message)), 1200);
 }
 
 // ---------- Рендер ----------
 const $ = (s) => document.querySelector(s);
 const root = $('#sections');
-const ctx = () => ({ data: model, state: ui, today: new Date() });
+
+function rebuild() {
+  model = buildModel(user, market, status);
+  model.session = !!session;
+  model.server = server;
+  model.hasKey = !!session && !!server?.finnhub;
+  model.source = user.source;
+  model.flex = user.flex;
+}
 
 function render() {
-  model = buildModel(user, market, status);
-  const c = ctx();
+  rebuild();
+  const c = { data: model, state: ui, today: new Date() };
   const openSec = SECTIONS.find((s) => s.id === ui.open);
   const [hero, sub] = (openSec || overview).hero(c);
-  const age = fh.cacheAge();
-  const ageTxt = model.isDemo || age == null ? '' : age < 90e3 ? ' · ОНОВЛЕНО ЩОЙНО' : ` · ОНОВЛЕНО ${Math.round(age / 60e3)} ХВ ТОМУ`;
+  const age = quoteAt ? Date.now() - quoteAt : null;
+  const ageTxt = model.isDemo || age == null || !session ? '' : age < 90e3 ? ' · ОНОВЛЕНО ЩОЙНО' : ` · ОНОВЛЕНО ${Math.round(age / 60e3)} ХВ ТОМУ`;
   $('#hero').textContent = hero;
-  $('#hero-sub').textContent = sub + (openSec?.id === 'overview' || !openSec ? ageTxt : '');
+  $('#hero-sub').textContent = sub + (!openSec || openSec.id === 'overview' ? ageTxt : '');
   $('#mast-issue').textContent = `ПОРТФЕЛЬ ${c.today.getFullYear()} · ТИЖДЕНЬ ${isoWeek(c.today)}`;
   $('#demo-chip').hidden = !model.isDemo;
   document.title = openSec ? `${openSec.label} · Фінанси на свій лад` : 'Фінанси на свій лад';
@@ -85,39 +109,100 @@ function toast(msg, undoFn) {
   el.innerHTML = esc(msg) + (undo ? ' <button type="button" class="pill" data-act="undo" style="margin-left:10px;height:32px">ПОВЕРНУТИ</button>' : '');
   el.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.hidden = true; undo = null; }, undo ? 7000 : 4000);
+  toastTimer = setTimeout(() => { el.hidden = true; undo = null; }, undo ? 7000 : 4500);
 }
 
-// ---------- Живі дані ----------
-async function refresh(force) {
+// ---------- Дані з сервера ----------
+const tickers = () => ({ owned: user.positions.map((p) => p.t), watch: user.watch });
+
+async function refreshMarket(force, quiet) {
+  if (!session) { if (!quiet) { toast('Спершу увійди.'); showPanel('settings', true); } return; }
   const { owned, watch } = tickers();
-  if (!user.key) { toast('Спершу додай ключ Finnhub у налаштуваннях.'); showPanel('settings', true); return; }
-  if (!owned.length && !watch.length) { toast('Додай хоча б одну позицію або тікер у спостереження.'); return; }
+  if (!owned.length && !watch.length) { if (!quiet) toast('Додай хоча б одну позицію або тікер у спостереження.'); return; }
   if (loading) return;
   loading = true;
-  status = { state: 'loading', msg: 'Оновлюю дані з Finnhub.' };
-  render();
+  if (!quiet) { status = { state: 'loading', msg: 'Оновлюю ціни, новини і звіти.' }; render(); }
   $('#btn-refresh').classList.add('spin');
   try {
-    market = await fh.loadAll({ owned, watch, key: user.key, force,
-      onProgress: (d, t) => { $('#btn-refresh').title = `Оновлюю ${d} з ${t}`; const b = document.getElementById('status-msg'); if (b) b.textContent = `Оновлюю ${d} з ${t} тікерів.`; } });
+    const res = await cloud.call('market', { owned, watch, force: !!force });
+    market = res.market || {};
+    quoteAt = res.quoteAt || Date.now();
+    try { localStorage.setItem(MARKET_KEY, JSON.stringify({ market, quoteAt })); } catch { /* ignore */ }
     const missing = owned.filter((t) => !market[t]?.quote);
     status = missing.length === owned.length && owned.length
-      ? { state: 'error', msg: 'Finnhub не повернув цін для жодної позиції. Перевір, чи правильні тікери і чи активний ключ.' }
-      : { state: 'ok', missing };
-    render();
-    toast(missing.length ? `Оновлено. Не знайшов цін для ${missing.join(', ')}.` : 'Дані оновлено.');
+      ? { state: 'error', msg: 'Не прийшло жодної ціни. Перевір тікери або ключ Finnhub у Supabase.' }
+      : { state: 'ok', missing, partial: res.partial };
+    if (res.partial) setTimeout(() => refreshMarket(false, true), 65e3);
+    if (!quiet) toast(missing.length ? `Оновлено. Не знайшов цін для ${missing.join(', ')}.` : 'Дані оновлено.');
   } catch (e) {
-    status = { state: 'error', msg: e.message || 'Не вдалося оновити дані.', code: e.code };
-    render();
-    toast(e.message || 'Не вдалося оновити дані.');
-    if (e.code === 'KEY') showPanel('settings', true);
+    if (e.code === 'NO_FINNHUB') { server = { ...(server || {}), finnhub: false }; status = { state: 'idle' }; }
+    else status = { state: 'error', msg: e.message };
+    if (!quiet) toast(e.message);
   } finally {
     loading = false;
     $('#btn-refresh').classList.remove('spin');
-    $('#btn-refresh').title = 'Оновити дані';
+    render();
   }
 }
+
+async function syncIbkr(force, quiet) {
+  if (!session || !server?.flex || syncing) return;
+  syncing = true;
+  if (!quiet) toast('Забираю позиції з IBKR. Це може зайняти до пів хвилини.');
+  try {
+    const res = await cloud.call('flex', { force: !!force });
+    const targets = Object.fromEntries(user.positions.map((p) => [p.t, p.target]));
+    const before = JSON.stringify(user.positions.map((p) => [p.t, p.qty]));
+    user.positions = (res.positions || []).map((p) => ({ ...p, target: targets[p.t] ?? null }));
+    if (res.cash != null) user.cash = Math.round(res.cash * 100) / 100;
+    user.source = 'ibkr';
+    user.flex = { asOf: res.asOf, warning: res.warning || null, skipped: res.skipped || [], at: Date.now() };
+    user.watch = user.watch.filter((t) => !user.positions.some((p) => p.t === t));
+    persist();
+    const changed = before !== JSON.stringify(user.positions.map((p) => [p.t, p.qty]));
+    if (!quiet || changed) toast(`З IBKR отримано ${user.positions.length} позицій${res.skipped?.length ? ', пропущено ' + res.skipped.join(', ') : ''}.`);
+    render();
+    if (changed) refreshMarket(false, true);
+  } catch (e) {
+    if (!quiet || e.code !== 'FLEX_WAIT') toast(e.message);
+  } finally {
+    syncing = false;
+  }
+}
+
+async function startSession(s) {
+  session = s;
+  if (started) return;
+  started = true;
+  try {
+    const row = await cloud.loadState();
+    if (row?.data && Object.keys(row.data).length) {
+      const d = row.data;
+      for (const k of ['positions', 'watch', 'theses', 'goals']) if (Array.isArray(d[k])) user[k] = d[k];
+      for (const k of ['cash', 'cashTarget', 'source', 'flex']) if (k in d) user[k] = d[k];
+      if (d.ui) Object.assign(ui, { per: d.ui.per ?? ui.per, mode: d.ui.mode ?? ui.mode, th: d.ui.th ?? ui.th, g: d.ui.g ?? ui.g });
+      store.save(cloudPayload());
+    } else {
+      await cloud.saveState(cloudPayload());
+    }
+  } catch (e) { toast(e.message); }
+  try { server = await cloud.call('status'); } catch (e) { server = null; status = { state: 'error', msg: e.message }; }
+  render();
+  if (server?.flex) await syncIbkr(false, true);
+  await refreshMarket(false, true);
+}
+
+function endSession() {
+  started = false;
+  session = null; server = null; status = { state: 'idle' };
+  render();
+}
+
+// Автооновлення, поки вкладка відкрита.
+setInterval(() => { if (session && document.visibilityState === 'visible') refreshMarket(false, true); }, AUTO_MS);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && session && (!quoteAt || Date.now() - quoteAt > AUTO_MS)) refreshMarket(false, true);
+});
 
 // ---------- Файли ----------
 function pickFile(accept, onText) {
@@ -138,19 +223,19 @@ function importCsv(text) {
     const before = clone(user.positions);
     const targets = Object.fromEntries(before.map((p) => [p.t, p.target]));
     user.positions = positions.map((p) => ({ ...p, target: targets[p.t] ?? null }));
+    user.source = 'manual';
     user.watch = user.watch.filter((t) => !user.positions.some((p) => p.t === t));
     ui.open = 'overview';
     persist(); render();
     toast(`Імпортовано ${positions.length} позицій${skipped.length ? ', пропущено ' + skipped.join(', ') : ''}.`, () => { user.positions = before; persist(); render(); });
-    if (user.key) refresh(false);
+    refreshMarket(false, true);
   } catch (e) {
     toast(e.message || 'Не вдалося розібрати CSV.');
   }
 }
 
 function exportJson() {
-  const { key, ...rest } = user;
-  const blob = new Blob([JSON.stringify({ app: 'finansy-na-sviy-lad', v: 1, at: new Date().toISOString(), ...rest }, null, 2)], { type: 'application/json' });
+  const blob = new Blob([JSON.stringify({ app: 'finansy-na-sviy-lad', v: 2, at: new Date().toISOString(), ...user }, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `finansy-backup-${new Date().toISOString().slice(0, 10)}.json`;
@@ -167,35 +252,53 @@ function importJson(text) {
     if ('cashTarget' in d) user.cashTarget = d.cashTarget;
     persist(); render(); $('#panel').hidden = true;
     toast('Резервну копію відновлено.');
-    if (user.key) refresh(false);
+    refreshMarket(false, true);
   } catch {
     toast('Це не схоже на резервну копію з цього застосунку.');
   }
 }
 
 // ---------- Панелі ----------
+function accountHtml() {
+  if (!cloud.available()) {
+    return `<div class="label">АКАУНТ</div><p class="hint warn">Не вдалося завантажити модуль входу. Перевір інтернет і онови сторінку.</p>`;
+  }
+  if (!session) {
+    return `<div class="label">ВХІД</div>
+      <p class="hint">Введи пошту, і прийде лист з кнопкою входу. Відкрий його на цьому ж пристрої і в цьому ж браузері. Пароль не потрібен.</p>
+      <form data-form="login" style="display:flex;gap:8px;flex-wrap:wrap">
+        <label class="field" style="flex:1 1 240px"><span class="mono muted">ПОШТА</span><input name="email" type="email" required autocomplete="email" inputmode="email" style="height:44px"></label>
+        <button type="submit" class="btn btn-primary" style="align-self:flex-end">НАДІСЛАТИ ЛИСТ</button>
+      </form>`;
+  }
+  const yes = '<span class="up">ПІДКЛЮЧЕНО</span>', no = '<span class="warn">НЕМАЄ СЕКРЕТУ</span>';
+  const asOf = user.flex?.asOf ? String(user.flex.asOf).replace(/^(\d{4})(\d{2})(\d{2})$/, '$3.$2.$1') : null;
+  return `<div class="label">АКАУНТ</div>
+    <p class="hint">Ти увійшов як <b style="color:var(--ink)">${esc(session.user?.email || '')}</b>. Позиції, тези й цілі синхронізуються між пристроями.</p>
+    <div class="mtable" style="grid-template-columns:minmax(0,1fr) auto">
+      <span>Finnhub · ціни, новини, звіти</span><span class="r mono">${server?.finnhub ? yes : no}</span>
+      <span>IBKR · позиції й готівка${asOf ? ' · стан на ' + asOf : ''}</span><span class="r mono">${server?.flex ? yes : no}</span>
+    </div>
+    ${server && (!server.finnhub || !server.flex) ? `<p class="hint">Секрети додаються в Supabase, у проєкті finansy-na-sviy-lad. Edge Functions, Secrets, назви FINNHUB_KEY, IBKR_FLEX_TOKEN і IBKR_FLEX_QUERY_ID.</p>` : ''}
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      ${server?.flex ? '<button type="button" class="btn btn-primary" data-act="sync-ibkr">СИНХРОНІЗУВАТИ З IBKR</button>' : ''}
+      <button type="button" class="btn" data-act="retry">ОНОВИТИ ЦІНИ</button>
+      <button type="button" class="btn" data-act="logout">ВИЙТИ</button>
+    </div>`;
+}
+
 function showPanel(kind, forceOpen) {
   const p = $('#panel');
   if (!forceOpen && !p.hidden && p.dataset.kind === kind) { p.hidden = true; return; }
   p.dataset.kind = kind;
   if (kind === 'settings') {
-    p.innerHTML = `<div class="label">НАЛАШТУВАННЯ</div>
-      <form data-form="key" class="field">
-        <span class="label">КЛЮЧ FINNHUB</span>
-        <span class="hint">Зареєструйся на finnhub.io, натисни Get free API key і скопіюй ключ з Dashboard. Ключ зберігається лише в цьому браузері і відправляється тільки на finnhub.io.</span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          <input name="key" type="password" autocomplete="off" spellcheck="false" placeholder="${user.key ? 'Ключ збережено' : 'Встав ключ'}" style="flex:1 1 240px;height:44px;padding:0 12px;border:1.5px solid var(--line-2);border-radius:9px;background:var(--bg)">
-          <button type="submit" class="btn btn-primary">ЗБЕРЕГТИ КЛЮЧ</button>
-          ${user.key ? '<button type="button" class="btn" data-act="key-del">ВИДАЛИТИ КЛЮЧ</button>' : ''}
-        </div>
-      </form>
-      <form data-form="cash" class="form-grid" style="align-items:end">
-        <label class="field"><span class="label">ГОТІВКА В БРОКЕРА, $</span><input name="cash" type="number" min="0" step="any" value="${user.cash || ''}" inputmode="decimal"></label>
+    p.innerHTML = `${accountHtml()}
+      <form data-form="cash" class="form-grid" style="align-items:end;margin-top:8px">
+        <label class="field"><span class="label">ГОТІВКА В БРОКЕРА, $</span><input name="cash" type="number" min="0" step="any" value="${user.cash || ''}" inputmode="decimal" ${user.source === 'ibkr' ? 'readonly title="Приходить з IBKR"' : ''}></label>
         <label class="field"><span class="label">ЦІЛЬ ДЛЯ ГОТІВКИ, %</span><input name="cashTarget" type="number" min="0" max="100" step="1" value="${user.cashTarget ?? ''}" inputmode="numeric"></label>
         <div><button type="submit" class="btn">ЗБЕРЕГТИ</button></div>
       </form>
       <div class="label" style="margin-top:6px">ДАНІ</div>
-      <p class="hint">Твої позиції, тези й цілі зберігаються лише в цьому браузері. Роби резервну копію, щоб перенести їх на інший пристрій.</p>
       <div style="display:flex;flex-wrap:wrap;gap:8px">
         <button type="button" class="btn" data-act="import-csv">ІМПОРТ CSV З IBKR</button>
         <button type="button" class="btn" data-act="export">ЗБЕРЕГТИ КОПІЮ</button>
@@ -210,8 +313,8 @@ function showPanel(kind, forceOpen) {
     p.innerHTML = `<div class="label">ЯК ЦЕ ЧИТАТИ</div>
       <p class="hint">Кожна смуга це розділ. Натисни, щоб розгорнути, ще раз, щоб згорнути. Праворуч на смузі коротке зведення.</p>
       <p class="hint">Зелений і червоний означають лише ріст і падіння. Помаранчевий означає «зверни увагу», наприклад вихід за алокацію або дорогу акцію.</p>
+      <p class="hint">Ціни оновлюються самі кожні 5 хвилин, поки сторінка відкрита. Позиції з IBKR оновлюються раз на день, бо IBKR формує звіт після закриття ринку.</p>
       <p class="hint">Вердикти в «Діпах і хаях» порівнюють падіння від річного максимуму і P/E з середнім за 5 років. Це підказка для перегляду, а не порада купувати чи продавати.</p>
-      <p class="hint">Імпорт з IBKR. У Client Portal відкрий Performance &amp; Reports, Statements, Activity, формат CSV. Або зроби Flex Query з полями Symbol, Quantity, CostBasisPrice. Файл обробляється лише в браузері.</p>
       <div><button type="button" class="btn" data-act="close-panel">ЗРОЗУМІЛО</button></div>`;
   }
   p.hidden = false;
@@ -261,18 +364,27 @@ const actions = {
     toast(`${t} прибрано зі спостереження.`, () => { user.watch.splice(i, 0, t); persist(); render(); });
   },
   'clear-positions'() {
-    const before = clone(user.positions); user.positions = []; $('#panel').hidden = true;
-    toast('Позиції очищено.', () => { user.positions = before; persist(); render(); });
+    const before = clone(user.positions); const src = user.source;
+    user.positions = []; user.source = 'manual'; $('#panel').hidden = true;
+    toast('Позиції очищено.', () => { user.positions = before; user.source = src; persist(); render(); });
   },
-  'key-del'() { user.key = ''; fh.clearCache(); market = {}; showPanel('settings', true); toast('Ключ видалено.'); },
   undo() { if (undo) { const fn = undo; undo = null; $('#toast').hidden = true; fn(); } return false; },
   reset() { user.theses = clone(demo.theses); user.goals = clone(demo.goals); ui.th = null; ui.g = null; $('#panel').hidden = true; toast('Демо тези й цілі повернуто.'); },
   'close-panel'() { $('#panel').hidden = true; return false; },
   'open-settings'() { showPanel('settings', true); return false; },
-  retry() { refresh(true); return false; },
   'import-csv'() { pickFile('.csv,text/csv', importCsv); return false; },
   export() { exportJson(); return false; },
-  'import-json'() { pickFile('.json,application/json', importJson); return false; }
+  'import-json'() { pickFile('.json,application/json', importJson); return false; },
+  retry() {
+    if (!session) { showPanel('settings', true); return false; }
+    cloud.call('status').then((s) => { server = s; render(); refreshMarket(true); }).catch((e) => toast(e.message));
+    return false;
+  },
+  'sync-ibkr'() { syncIbkr(true); return false; },
+  logout() {
+    cloud.signOut().then(() => { $('#panel').hidden = true; toast('Ти вийшов. Дані лишились у хмарі.'); });
+    return false;
+  }
 };
 
 document.addEventListener('click', (e) => {
@@ -294,7 +406,15 @@ document.addEventListener('submit', (e) => {
   const now = new Date();
   const stamp = String(now.getMonth() + 1).padStart(2, '0') + '.' + now.getFullYear();
 
-  if (kind === 'thesis') {
+  if (kind === 'login') {
+    const email = (v.email || '').trim();
+    const btn = f.querySelector('button[type=submit]');
+    btn.disabled = true;
+    cloud.signIn(email)
+      .then(() => { f.outerHTML = `<p class="hint" style="color:var(--ink)">Лист надіслано на ${esc(email)}. Відкрий його на цьому пристрої і натисни кнопку входу.</p>`; })
+      .catch((err) => { btn.disabled = false; toast(err.message); });
+    return;
+  } else if (kind === 'thesis') {
     const t = { id: 't' + Date.now(), t: v.t.trim().toUpperCase(), kind: v.kind, opened: stamp, status: 'check', title: v.title.trim(),
       pro: lines(v.pro), con: lines(v.con), review: (v.review || '').trim().toUpperCase(), checks: ['next'], note: '' };
     user.theses.unshift(t); ui.th = t.id; ui.adding = null;
@@ -311,30 +431,23 @@ document.addEventListener('submit', (e) => {
     if (pos.qty <= 0) { toast('Кількість має бути більшою за нуль.'); return; }
     const i = user.positions.findIndex((p) => p.t === t);
     const isNew = i < 0;
-    if (isNew) user.positions.push(pos); else user.positions[i] = pos;
+    if (isNew) user.positions.push(pos); else user.positions[i] = { ...user.positions[i], ...pos };
     user.watch = user.watch.filter((x) => x !== t);
     ui.adding = null; ui.editPos = null; ui.open = 'overview';
     toast(isNew ? `${t} додано.` : `${t} оновлено.`);
-    if (isNew && user.key) setTimeout(() => refresh(false), 50);
+    if (isNew) setTimeout(() => refreshMarket(false, true), 50);
   } else if (kind === 'watch') {
     const t = (v.t || '').trim().toUpperCase();
     if (!TICKER.test(t)) { toast('Тікер виглядає неправильно.'); return; }
     if (user.positions.some((p) => p.t === t) || user.watch.includes(t)) { toast(`${t} уже є в списку.`); return; }
     user.watch.push(t); ui.sel = t;
     toast(`${t} додано в спостереження.`);
-    if (user.key) setTimeout(() => refresh(false), 50);
-  } else if (kind === 'key') {
-    const k = (v.key || '').trim();
-    if (!/^[A-Za-z0-9]{10,64}$/.test(k)) { toast('Ключ виглядає неправильно.'); return; }
-    user.key = k; persist(); $('#panel').hidden = true;
-    toast('Ключ збережено. Оновлюю дані.');
-    refresh(true);
-    return;
+    setTimeout(() => refreshMarket(false, true), 50);
   } else if (kind === 'cash') {
-    user.cash = Math.max(0, +v.cash || 0);
+    if (user.source !== 'ibkr') user.cash = Math.max(0, +v.cash || 0);
     user.cashTarget = v.cashTarget === '' ? null : Math.max(0, Math.min(100, +v.cashTarget));
     $('#panel').hidden = true;
-    toast('Готівку збережено.');
+    toast('Збережено.');
   }
   persist(); render();
 });
@@ -366,9 +479,17 @@ window.addEventListener('hashchange', () => {
 
 $('#btn-settings').addEventListener('click', () => showPanel('settings'));
 $('#btn-help').addEventListener('click', () => showPanel('help'));
-$('#btn-refresh').addEventListener('click', () => refresh(true));
+$('#btn-refresh').addEventListener('click', () => { if (user.source === 'ibkr') syncIbkr(false, true); refreshMarket(true); });
 $('#btn-import').addEventListener('click', () => pickFile('.csv,text/csv', importCsv));
 
+// ---------- Старт ----------
 render();
-const age = fh.cacheAge();
-if (user.key && user.positions.length && (age == null || age > fh.TTL.quote)) refresh(false);
+cloud.init().then((s) => {
+  cloud.onAuth((next) => {
+    if (next && !session) { $('#panel').hidden = true; toast('Ти увійшов.'); startSession(next); }
+    else if (!next && session) endSession();
+    else if (next) session = next;
+  });
+  if (s) startSession(s);
+  else render();
+});
